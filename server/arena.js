@@ -499,6 +499,7 @@ function create(deps) {
   };
 
   function disconnected(socket) {
+    if (socket.data) socket.data.gone = true;   // a create / join still waiting on the shop must not land
     inputBudget.delete(socket.id);
     browsers.delete(socket);
     const l = lobbyOf(socket);
@@ -524,11 +525,14 @@ function create(deps) {
     };
     socket.on('arena:list', wrap('list', H.list));
     // Joining or changing your kit first loads which powers you own (the shop).
-    const owned = (fn) => (s, r, a) => withOwned(s, () => fn(s, r, a));
+    // (If the socket left while the lookup ran, nothing happens: no ghost lobby or seat.)
+    const owned = (fn) => (s, r, a) => withOwned(s, () => (s.data.gone ? a({ ok: false, error: 'Disconnected' }) : fn(s, r, a)));
     socket.on('arena:create', wrap('create', owned(H.create)));
     socket.on('arena:join', wrap('join', owned(H.join)));
     socket.on('arena:leave', wrap('leave', H.leave));
-    socket.on('arena:update', wrap('update', owned(H.update)));
+    // Only a kit change needs the lookup (ready / look toggles don't wait on the database).
+    const updateOwned = owned(H.update);
+    socket.on('arena:update', wrap('update', (s, r, a) => (r && r.loadout !== undefined ? updateOwned(s, r, a) : H.update(s, r, a))));
     socket.on('arena:settings', wrap('settings', H.settings));
     socket.on('arena:kick', wrap('kick', H.kick));
     socket.on('arena:start', wrap('start', H.start));

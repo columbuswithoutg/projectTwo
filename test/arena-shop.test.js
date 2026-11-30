@@ -134,3 +134,31 @@ test('online lobbies only take powers you own: unowned ones are dropped on join,
   assert.equal(r.ok, true);
   assert.deepEqual(r.lobby.players.find((p) => p.userId === 'u2').loadout, ['hulk_rage']);
 });
+
+test('closing the tab while the owned-powers lookup runs leaves no ghost lobby; ready toggles skip the lookup', async () => {
+  const pending = [];
+  let lookups = 0;
+  const arena = Arena.create({ setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {}, log: () => {},
+    ownedPowers: () => { lookups++; return new Promise((res) => pending.push(() => res(new Set(['spidey_web'])))); } });
+  arena.attach({ sockets: new Map(), to: () => ({ emit() {} }) });
+  let n = 0;
+  const sock = (uid) => { const s = new EventEmitter(); s.id = 's' + n++; s.data = { userId: uid, username: uid }; s.join = () => {}; s.leave = () => {}; s.emit = () => true; arena.register(s); return s; };
+  const a = sock('u1');
+  let ack = null;
+  a.listeners('arena:create')[0]({ settings: {} }, (r) => { ack = r; });
+  a.listeners('disconnect')[0]();          // the tab closed before the database answered
+  pending.shift()();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(ack.ok, false);
+  assert.equal(arena._lobbies.size, 0, 'no ghost lobby');
+  // A new tab can make one at once.
+  const b = sock('u1');
+  const p = new Promise((res) => b.listeners('arena:create')[0]({ settings: {} }, res));
+  pending.shift()();
+  assert.equal((await p).ok, true);
+  // Ready doesn't wait on the database; a kit change does.
+  const before = lookups;
+  const r = await new Promise((res) => b.listeners('arena:update')[0]({ ready: true }, res));
+  assert.equal(r.ok, true);
+  assert.equal(lookups, before, 'no lookup for ready');
+});

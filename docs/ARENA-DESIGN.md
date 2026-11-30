@@ -189,6 +189,15 @@ Dropped as "just a projectile": Strange's bolts, Star-Lord's guns, Iron Man/Loki
   same picker; the menu backdrop cycles rooms. Checked: 40-match bot fuzz per room (no walls, pillars or stuck
   bots), radar bots break the bulb in every room, bots reach the Tower top and cross / stand on the pillars,
   online Tower match in the browser. Help guide card "Arena points and rooms" (GUIDE_VERSION 4). Step 8 done.
+- 2026-11-30 (step 8 playtest): independent code review + phone / dark / online browser checks. Fixed: a tab
+  closed while create / join waited on the owned-powers lookup left a ghost lobby (now refused, test added);
+  ready / look toggles no longer wait on the database; the admin Arena page kept its starter list after Save /
+  Reset; a new player's default kit is all starters (was Radar Sense, which isn't free); on phones the camera
+  keeps the room's top ledges below the fighter cards (the Tower's top was hidden), and the Build your kit
+  header wraps instead of squashing; the fake Mysterios stand on pillar caps. Not a code bug but worth
+  knowing: a `npm run dev` watcher started before scripts/build.mjs changed keeps building without the new
+  js/arena-shop-logic.js (power cards then won't open) — restart it. Confirmed fine: buying can't overspend or
+  double-charge, rooms never leave anyone in a pillar, bots cross the pillars.
 - 2026-11-30 (tuning, owner approved): Ultron's Upload now costs 4 and the new body starts on 50 HP (a price
   change alone barely moved it: the value is the extra life). Nightcrawler costs 4; the behind-strike does 15
   + a 0.5 s stun, he is untouchable for 0.4 s in the smoke after any teleport, and 0.35 s after the strike he

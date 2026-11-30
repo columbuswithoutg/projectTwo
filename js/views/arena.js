@@ -38,7 +38,8 @@ const ArenaView = (() => {
   // server still checks online kits.
   let _shop = null;
   const SETTINGS_KEY = 'arena:setup:v1';
-  const DEFAULTS = { mode: 'ffa', bots: 3, skill: 'normal', stocks: 3, loadout: ['dd_radar'], room: 'classic' };
+  // A new player's kit: starter powers only (free, so it works online too).
+  const DEFAULTS = { mode: 'ffa', bots: 3, skill: 'normal', stocks: 3, loadout: ['spidey_web', 'dd_club', 'wolvie_heal'], room: 'classic' };
   const DEF_ONLINE = { mode: 'ffa', max: 8, stocks: 3, bots: 3, botSkill: 'normal', timeLimit: 420, private: false, room: 'classic' };
   const ROOM_SEG = [['classic', 'Classic'], ['tower', 'Avengers Tower'], ['sanctum', 'Sanctum'], ['random', 'Random']];
 
@@ -436,7 +437,7 @@ const ArenaView = (() => {
       const would = inKit ? null : A.checkLoadout(loadout.concat(id));
       const locked = !owns(id);
       const SL = window.ArenaShopLogic;
-      const buy = locked && _shop ? SL.canBuy(id, { titles: _shop.titles, spent: _shop.spent, bought: _shop.bought }, _shop) : null;
+      const buy = locked && _shop && SL ? SL.canBuy(id, { titles: _shop.titles, spent: _shop.spent, bought: _shop.bought }, _shop) : null;
       // In a lobby the kit is your online kit: only owned powers go in.
       const blockAdd = locked && !!_lobby && !inKit;
       modal.innerHTML = `

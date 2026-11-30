@@ -741,6 +741,9 @@ const NPC_BODY_RULE = { min: 0, max: 1, integer: true };
 
 // The Arena page's starter picker: every power with its price inputs.
 const arenaPowers = () => ArenaLogic.ABILITIES.filter((a) => a.ready).map((a) => ({ id: a.id, hero: a.hero, name: a.name, cost: a.cost }));
+// Every config response the Arena page reads (GET, save, reset): its defaults
+// filled in (docs saved before it existed) plus the power list.
+const withArena = (doc) => ({ ...doc, arena: { ...AdminConfig.defaults().arena, ...((doc && doc.arena) || {}) }, arenaPowers: arenaPowers() });
 
 router.get('/config', async (req, res) => {
   const defaults = AdminConfig.defaults();
@@ -748,8 +751,7 @@ router.get('/config', async (req, res) => {
   if (!doc) {
     return res.json({ ...defaults, version: 0, updatedBy: '', updatedAt: null, arenaPowers: arenaPowers() });
   }
-  // Saved before the Arena section existed → show its defaults.
-  res.json({ ...doc, arena: { ...defaults.arena, ...(doc.arena || {}) }, arenaPowers: arenaPowers() });
+  res.json(withArena(doc));
 });
 
 router.put('/config', async (req, res) => {
@@ -831,7 +833,7 @@ router.put('/config', async (req, res) => {
   SceneData.invalidate('settings');   // Scene Guess on/off + round length apply at once
   QuoteData.invalidate('settings');   // …and Quote Guess's
   ArenaShop.invalidateConfig();       // Arena prices / points / starters apply at once
-  res.json(after);
+  res.json(withArena(after));
 });
 
 router.post('/config/reset', async (req, res) => {
@@ -849,7 +851,7 @@ router.post('/config/reset', async (req, res) => {
   SceneData.invalidate('settings');
   QuoteData.invalidate('settings');
   ArenaShop.invalidateConfig();
-  res.json(after);
+  res.json(withArena(after));
 });
 
 // -----------------------------------------------------------------------

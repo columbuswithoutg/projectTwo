@@ -1590,6 +1590,10 @@ const ArenaGame = (() => {
     function fakeGround(x, gq) {
       let y = gq.y <= gq.r ? 0 : null;
       for (const p of ROOM.thins) if (x >= p.x && x <= p.x + p.w && p.y <= gq.y + 0.3 && p.y >= gq.y - gq.r && (y == null || p.y > y)) y = p.y;
+      for (const r of ROOM.solids) {
+        const top = r.y + r.h;
+        if (r.inner && x >= r.x && x <= r.x + r.w && top <= gq.y + 0.3 && top >= gq.y - gq.r && (y == null || top > y)) y = top;
+      }
       return y == null ? gq.y - C.H / 2 : y;
     }
     function updateFogs(now, dt, local) {
@@ -1785,8 +1789,11 @@ const ArenaGame = (() => {
       const halfV = Math.tan((camera.fov * Math.PI) / 360);
       // Width/height to show, with margins; never tighter than ~12 m wide.
       const needW = Math.max(12, maxX - minX + 6 + (isTouch ? 6 : 0));
-      const needH = Math.max(8, maxY - minY + 6.5 + (isTouch ? 2.6 : 0));
-      const fullH = Math.max(ROOM.h + 2.8 + (isTouch ? 2.6 : 0), (ROOM.w + 1.6) / aspect);
+      // The fighter cards sit over the top of the screen on phones: keep that
+      // strip as extra sky so the room's top ledges stay visible below it.
+      const keep = 1 - hudTop;
+      const needH = Math.max(8, maxY - minY + 6.5 + (isTouch ? 2.6 : 0)) / keep;
+      const fullH = Math.max((ROOM.h + 2.8 + (isTouch ? 2.6 : 0)) / keep, (ROOM.w + 1.6) / aspect);
       const viewH = Math.min(fullH, Math.max(needH, needW / aspect));
       const viewW = viewH * aspect;
       let cx = (minX + maxX) / 2;
@@ -1796,7 +1803,7 @@ const ArenaGame = (() => {
       // the fighters' feet, so the HUD cards cover floor, not fighters.
       // Touch screens get more room: the stick and buttons sit over the edges.
       const touchPad = isTouch ? 2.6 : 0;
-      const loX = -0.8 - touchPad, hiX = ROOM.w + 0.8 + touchPad, loY = -2.2 - touchPad, hiY = ROOM.h + 0.6;
+      const loX = -0.8 - touchPad, hiX = ROOM.w + 0.8 + touchPad, loY = -2.2 - touchPad, hiY = ROOM.h + 0.6 + viewH * hudTop;
       cx = viewW >= hiX - loX ? (loX + hiX) / 2 : Math.min(hiX - viewW / 2, Math.max(loX + viewW / 2, cx));
       cy = viewH >= hiY - loY ? (loY + hiY) / 2 : Math.min(hiY - viewH / 2, Math.max(loY + viewH / 2, cy));
       const dist = viewH / 2 / halfV;
@@ -1808,9 +1815,17 @@ const ArenaGame = (() => {
       camera.lookAt(camState.x, camState.y, 0);
     }
 
+    // How much of the screen (0..0.4) the fighter cards cover at the top.
+    let hudTop = 0;
+    function measureHud() {
+      const c = container.getBoundingClientRect();
+      const r = cardsEl.getBoundingClientRect();
+      hudTop = r.height > 0 && c.height > 0 && r.top - c.top < c.height / 3 ? Math.min(0.4, Math.max(0, (r.bottom - c.top) / c.height)) : 0;
+    }
     function resize() {
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
+      measureHud();
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -1829,6 +1844,7 @@ const ArenaGame = (() => {
     let darkMix = 0;   // 0 = lit, 1 = fully dark (eased)
     function draw(dt, now) {
       A.useRoom(match);   // room-reading helpers (canSee, autoAim…) answer for this match
+      if ((draw._hudN = (draw._hudN || 0) + 1) % 60 === 1) measureHud();   // cards can wrap / change
       const local = A.fighterById(match, localId);
       const radar = !!(local && A.has(local, 'dd_radar'));
       const dark = A.isDark(match);
