@@ -160,6 +160,16 @@ test('a match: start needs 2 fighters, inputs move my fighter, snapshots stream,
   assert.deepEqual([clean.mx, clean.cast, clean.punch], [1, undefined, false]);
   // Iron Fist's charge start passes through as just { id, charge }.
   assert.deepEqual(w.arena.cleanInput({ cast: { id: 'ironfist_chi', charge: true, ax: 5 } }).cast, { id: 'ironfist_chi', charge: true });
+  // Snapshots carry Storm's pending lightning, Iceman's ledges and frozen fighters.
+  const pm = L.createMatch({ seed: 1, players: [{ id: 's', loadout: ['storm_weather', 'iceman_ice'] }, { id: 'v' }] });
+  L.step(pm, { s: { cast: { id: 'storm_weather', ax: 3, ay: 0 } } }, L.C.DT);
+  pm.fighters[0].cds = {};
+  L.step(pm, { s: { cast: { id: 'iceman_ice', alt: true } } }, L.C.DT);
+  pm.fighters[1].frozenT = 0.5;
+  const pk = w.arena.packMatch(pm);
+  assert.equal(pk.strikes.length, 1);
+  assert.equal(pk.ice.length, 1);
+  assert.equal(pk.fighters[1].frozenT, 0.5);
   // Drop → bot; resume → back.
   b.drop();
   assert.equal(ben.isBot, true);

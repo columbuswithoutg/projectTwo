@@ -34,3 +34,9 @@ an independent reviewer). To change one, replace the file (same name) and bump
 | ironfist_chi | IronFistPunchesScythe.png | Iron Fist 1.06 "Immortal Emerges from Cave" |
 | cage_skin | Bulletproof_Luke.png | Luke Cage 1.03 "Who's Gonna Take the Weight?" |
 | moon_switch | Mr._Knight_and_Moon_Knight.png | Moon Knight 1.02 "Summon the Suit" |
+| storm_weather | DOFP-Storm-004.jpeg | X-Men: Days of Future Past (X-Men Movies Wiki) |
+| cyclops_optic | DarkPhoenixCyclopsOpticBlast.jpg | Dark Phoenix (X-Men Movies Wiki) |
+| magneto_metal | Wolverine_lift_by_magneto.jpg | X-Men: The Last Stand (X-Men Movies Wiki) |
+| nightcrawler_bamf | Nightcrawler05-X2.png | X2: X-Men United (X-Men Movies Wiki) |
+| jean_tk | Jean_Grey_rebuilding_the_X-Mansion_(Apocalypse_-_1983).png | X-Men: Apocalypse (X-Men Movies Wiki) |
+| iceman_ice | Iceman_freezes_Pyro's_hands.png | X-Men: The Last Stand (X-Men Movies Wiki) |

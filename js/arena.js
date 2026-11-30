@@ -374,6 +374,13 @@ const ArenaGame = (() => {
       cage_skin: { head: () => { const g = new THREE.Group(); const band = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.03, 8, 28, Math.PI), mat(0xc9ccd4, { metalness: 0.85, roughness: 0.25 })); band.rotation.set(-Math.PI / 2, 0, 0); band.position.set(0, 0.16, 0.02); g.add(band); return g; } },
       moon_switch: { front: () => { const g = new THREE.Group(); g.add(disc(0.085, 0xf4f4f4)); const cut = disc(0.07, 0x1a1a22); cut.position.set(0.035, 0.01, 0.012); g.add(cut); return g; },
         back: () => { const g = new THREE.Group(); const cape = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1.25), mat(0xf2f2ee, { side: THREE.DoubleSide })); cape.position.y = -0.45; cape.rotation.x = 0.12; g.add(cape); return g; } },
+      // step 7, batch 2
+      storm_weather: { head: () => { const g = new THREE.Group(); const band = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.022, 8, 28, Math.PI), mat(0xe8eaf0, { metalness: 0.9, roughness: 0.2 })); band.rotation.set(-Math.PI / 2, 0, 0); band.position.set(0, 0.2, 0.02); g.add(band); const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.045), mat(0xe8eaf0, { metalness: 0.9 })); gem.scale.y = 1.6; gem.position.set(0, 0.22, 0.29); g.add(gem); return g; } },
+      cyclops_optic: { head: () => { const g = new THREE.Group(); const visor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.06), mat(0xff1a1a, { emissive: 0xc00000, emissiveIntensity: 1.4 })); visor.position.set(0, 0.06, 0.27); g.add(visor); const strap = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.025, 6, 28), mat(0xd6b400, { metalness: 0.6 })); strap.rotation.x = Math.PI / 2; strap.position.y = 0.06; g.add(strap); return g; } },
+      magneto_metal: { head: () => { const g = new THREE.Group(); const dome = new THREE.Mesh(new THREE.SphereGeometry(0.31, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x9c1020, { metalness: 0.5, roughness: 0.35 })); dome.position.y = 0.06; g.add(dome); for (const sx of [-1, 1]) { const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.12), mat(0x9c1020, { metalness: 0.5 })); fin.position.set(sx * 0.3, 0.02, 0); g.add(fin); } return g; } },
+      nightcrawler_bamf: { back: () => { const g = new THREE.Group(); const tail = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.025, 6, 24, Math.PI * 1.2), mat(0x1d2a6e)); tail.position.set(0.18, -0.75, 0); tail.rotation.z = -0.4; g.add(tail); const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.12, 3), mat(0x1d2a6e)); tip.position.set(0.48, -0.55, 0); g.add(tip); return g; } },
+      jean_tk: { front: () => { const g = new THREE.Group(); for (const sx of [-1, 1]) { const w = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.02), mat(0xf2b200, { emissive: 0x6a4a00 })); w.position.set(sx * 0.045, 0.02, 0); w.rotation.z = sx * 0.6; g.add(w); } const body = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 6), mat(0xf2b200, { emissive: 0x6a4a00 })); body.rotation.z = Math.PI; body.position.y = -0.03; g.add(body); return g; } },
+      iceman_ice: { front: () => { const g = new THREE.Group(); const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), mat(0xbfe9ff, { emissive: 0x3a8ab8, transparent: true, opacity: 0.9 })); c.scale.y = 1.5; g.add(c); return g; } },
       falcon_wings: { back: () => { const g = new THREE.Group(); for (const sx of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.28), mat(0x8a8f99, { metalness: 0.6, side: THREE.DoubleSide })); w.position.set(sx * 0.5, 0.05, -0.05); w.rotation.z = sx * -0.35; g.add(w); } return g; } },
     };
     function fourBadge(color) {
@@ -511,6 +518,7 @@ const ArenaGame = (() => {
       const f = v.f;
       if (!inst) { animateBones(v, dt, now); return; }
       const anim = A.animOf(f);
+      if (anim === 'frozen') return;   // frozen solid: the pose stops where it was
       if (now < v.overlayUntil) { inst.update(dt); return; }
       let base = STATE_FOR[anim] || 'idle';
       if (anim === 'punch' || anim === 'uppunch') base = f.onGround ? 'idle' : 'fall';
@@ -725,6 +733,58 @@ const ArenaGame = (() => {
           case 'blocked': case 'reflect': case 'shieldBounce':
             spark(e.x, e.y, 0xffffff, 1.1);
             beep(1500, 0.07, 'square', 0.04, 0.8);
+            break;
+          case 'strikeWarn':
+            if (e.id === localId) beep(1800, 0.06, 'triangle', 0.03);
+            break;
+          case 'strike':
+            lightning([{ x: e.x + (Math.random() - 0.5), y: ROOM.h }, { x: e.x + (Math.random() - 0.5) * 0.6, y: (ROOM.h + e.y) / 2 }, { x: e.x, y: e.y - 0.4 }], 0xe8f4ff);
+            lightning([{ x: e.x, y: ROOM.h }, { x: e.x, y: e.y - 0.4 }], 0x9fc8ff);
+            ring(e.x, e.y, 0xdff3ff, 0.4, 6);
+            spark(e.x, e.y, 0xffffff, 1.8);
+            beep(900, 0.3, 'sawtooth', 0.06, 0.15);
+            break;
+          case 'gust':
+            ring(e.x, e.y, 0xe6eef8, 0.45, 5);
+            ring(e.x, e.y, 0xb8c8dc, 0.6, 3.5);
+            beep(300, 0.35, 'sine', 0.04, 0.4);
+            break;
+          case 'optic':
+            flashBeam(e.pts, 0xff2020, 0.34, C.OPTIC.show);
+            spark(e.pts[e.pts.length - 1].x, e.pts[e.pts.length - 1].y, 0xff5a5a, 1.1);
+            if (v) { v.castUntil = performance.now() + 260; const a = e.pts[0], b = e.pts[1]; v.castAx = b.x - a.x; v.castAy = b.y - a.y; }
+            beep(520, 0.18, 'sawtooth', 0.05, 0.6);
+            break;
+          case 'opticBounce':
+            spark(e.x, e.y, 0xff8080, 0.7);
+            break;
+          case 'bamf':
+            for (const [x, y] of [[e.x0, e.y0], [e.x1, e.y1]]) {
+              ring(x, y, 0x3a1f5a, 0.45, 3);
+              for (let i = 0; i < 4; i++) spark(x + (Math.random() - 0.5) * 0.8, y + (Math.random() - 0.5) * 1.2, i % 2 ? 0x2a1a3a : 0x5a3a7a, 0.9);
+            }
+            beep(220, 0.12, 'square', 0.04, 2.2);
+            break;
+          case 'tkWave': {
+            const base = Math.atan2(e.uy, e.ux);
+            for (let i = -3; i <= 3; i++) {
+              const a = base + (i / 3) * e.half;
+              for (const d of [e.range * 0.45, e.range * 0.85]) spark(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 0xff5ab4, 0.7);
+            }
+            ring(e.x + e.ux * 1.2, e.y + e.uy * 1.2, 0xff7ac4, 0.4, 5);
+            beep(260, 0.3, 'sine', 0.05, 2.5);
+            break;
+          }
+          case 'frozen':
+            spark(A.fighterById(match, e.id) ? A.fighterById(match, e.id).x : 0, (A.fighterById(match, e.id) || { y: 0 }).y + 1, 0xcfefff, 1.4);
+            if (e.id === localId || e.by === localId) beep(1500, 0.2, 'triangle', 0.04, 0.5);
+            break;
+          case 'iceLedge':
+            ring(e.x + e.w / 2, e.y, 0xbfe9ff, 0.35, 4);
+            beep(1200, 0.12, 'triangle', 0.03, 1.5);
+            break;
+          case 'iceMelt':
+            spark(e.x, e.y, 0xbfe9ff, 1);
             break;
           case 'clubBounce':
             spark(e.x, e.y, 0xff5050, 0.8);
@@ -1130,7 +1190,7 @@ const ArenaGame = (() => {
           projViews.set(p.id, pv);
         }
         pv.position.set(p.rx != null ? p.rx : p.x, p.ry != null ? p.ry : p.y, 0.6);
-        if (p.kind === 'shield' || p.kind === 'club') pv.rotation.z += p.kind === 'club' ? 0.5 : 0.4;   // spins
+        if (p.kind === 'shield' || p.kind === 'club' || p.kind === 'debris') pv.rotation.z += p.kind === 'shield' ? 0.4 : p.kind === 'debris' ? 0.3 : 0.5;   // spins
         else pv.rotation.z = Math.atan2(p.vy, p.vx);
         // In the dark, a non-radar viewer only sees webs close to them.
         const radar = local && A.has(local, 'dd_radar');
@@ -1169,6 +1229,19 @@ const ArenaGame = (() => {
         const c = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.7, 10), new THREE.MeshStandardMaterial({ color: 0x9a1016, roughness: 0.35 }));
         c.rotation.z = Math.PI / 2;
         g.add(c);
+      } else if (kind === 'debris') {
+        const mm = new THREE.MeshStandardMaterial({ color: 0x8d939c, metalness: 0.85, roughness: 0.35 });
+        const a = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.2), mm);
+        const b = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.3, 0.12), mm);
+        b.position.x = 0.1;
+        g.add(a, b);
+      } else if (kind === 'ice') {
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), new THREE.MeshBasicMaterial({ color: 0xe8f8ff }));
+        core.scale.x = 1.8;
+        const halo = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 8), glow(0x7fd4ff));
+        const tail = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.26), glow(0xbfeaff));
+        tail.position.x = -0.55;
+        g.add(core, halo, tail);
       } else if (kind === 'redwing') {
         const body = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.16), new THREE.MeshStandardMaterial({ color: 0x9a1a1a, metalness: 0.6, roughness: 0.4 }));
         const wing = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.6), new THREE.MeshStandardMaterial({ color: 0x777777, metalness: 0.7 }));
@@ -1234,6 +1307,62 @@ const ArenaGame = (() => {
     const auraMat = { hulk: glow(0x3cff3c), phase: glow(0xffe066), invis: glow(0x9ad8ff), flame: glow(0xff6a10) };
     const jetMat = new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.85, depthWrite: false });
     const jetGeo = new THREE.ConeGeometry(0.12, 0.5, 10);
+    // Short-lived straight beams (Cyclops), faded out.
+    const flashes = [];
+    function flashBeam(pts, color, thick, life) {
+      for (let i = 0; i < pts.length - 1; i++) {
+        for (const [w, c, op] of [[thick, color, 0.55], [thick * 0.4, 0xffffff, 0.95]]) {
+          const mm = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: op, depthWrite: false });
+          const mesh = new THREE.Mesh(unitCyl, mm);
+          stretchMesh(mesh, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, w);
+          scene.add(mesh);
+          flashes.push({ mesh, life, max: life, op });
+        }
+      }
+    }
+    function tickFlashes(dt) {
+      for (let i = flashes.length - 1; i >= 0; i--) {
+        const f = flashes[i];
+        f.life -= dt;
+        f.mesh.material.opacity = Math.max(0, f.op * f.life / f.max);
+        if (f.life <= 0) { scene.remove(f.mesh); f.mesh.material.dispose(); flashes.splice(i, 1); }
+      }
+    }
+    // Storm's warning circles and Iceman's ledges (both come from the match state).
+    const strikeViews = new Map();
+    const strikeMat = new THREE.MeshBasicMaterial({ color: 0xdff3ff, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false });
+    const iceViews = new Map();
+    const iceMat = new THREE.MeshStandardMaterial({ color: 0xbfe9ff, emissive: 0x2a6f98, emissiveIntensity: 0.5, transparent: true, opacity: 0.85, roughness: 0.15, metalness: 0.1 });
+    function syncMap(map, list, make, update) {
+      const live = new Set();
+      for (const it of list || []) {
+        live.add(it.id);
+        let v = map.get(it.id);
+        if (!v) { v = make(it); scene.add(v); map.set(it.id, v); }
+        update(v, it);
+      }
+      for (const [id, v] of map) if (!live.has(id)) { scene.remove(v); map.delete(id); }
+    }
+    function updateStrikesAndIce(now) {
+      syncMap(strikeViews, match.strikes, () => new THREE.Mesh(new THREE.RingGeometry(C.STORM.r * 0.9, C.STORM.r, 40), strikeMat), (v, s) => {
+        v.position.set(s.x, s.y, 0.95);
+        const k = Math.max(0, Math.min(1, 1 - s.t / C.STORM.warn));
+        v.scale.setScalar(1.6 - 0.6 * k);
+        v.material.opacity = 0.35 + 0.5 * Math.abs(Math.sin(now / 50));
+      });
+      syncMap(iceViews, match.ice, (l) => {
+        const g = new THREE.Group();
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(l.w, ROOM.THIN_T, 1.6), iceMat);
+        slab.position.y = -ROOM.THIN_T / 2;
+        // A slope of ice down to the floor at the back end (looks like a ramp).
+        g.add(slab);
+        return g;
+      }, (v, l) => {
+        v.position.set(l.x + l.w / 2, l.y, 0);
+        const melt = Math.min(1, l.life / 1);
+        v.scale.set(1, 0.4 + 0.6 * melt, 0.4 + 0.6 * melt);
+      });
+    }
     const portalViews = new Map();
     const portalMat = new THREE.MeshBasicMaterial({ color: 0xff9b1a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
     const portalInnerMat = new THREE.MeshBasicMaterial({ color: 0x2a0a00, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
@@ -1340,6 +1469,11 @@ const ArenaGame = (() => {
         v.chiGlow.material.color.setHex(k >= 1 ? 0xfff0a0 : 0xffc21a);
         v.chiGlow.visible = true;
       } else if (v.chiGlow) v.chiGlow.visible = false;
+      // Frozen solid (Iceman): a block of ice round the body.
+      if (show && f.frozenT > 0) {
+        if (!v.iceBlock) { v.iceBlock = new THREE.Mesh(new THREE.BoxGeometry(0.95, C.H * 1.08, 0.9), new THREE.MeshStandardMaterial({ color: 0xcfefff, emissive: 0x3a8ab8, emissiveIntensity: 0.4, transparent: true, opacity: 0.55, roughness: 0.1 })); v.iceBlock.position.y = C.H * 0.52; v.root.add(v.iceBlock); }
+        v.iceBlock.visible = true;
+      } else if (v.iceBlock) v.iceBlock.visible = false;
       // Moon Knight's white cape only in Moon Knight form (Mr. Knight is the suit).
       if (v.moonCape) v.moonCape.visible = f.moon !== 'knight';
       // Cap: the shield moves from the back to the front while raised, and is gone while thrown.
@@ -1522,7 +1656,9 @@ const ArenaGame = (() => {
 
       tickFx(dt);
       tickBolts(dt);
+      tickFlashes(dt);
       updatePortals(dt);
+      updateStrikesAndIce(now);
       updateProjectiles(local);
       updateAim();
       updateAbilityBar();
@@ -1603,6 +1739,8 @@ const ArenaGame = (() => {
       match.decoys = [...decoyObjs.values()];
       match.projectiles = (snap.projectiles || []).map((p) => Object.assign(p, { at }));
       match.portals = snap.portals || [];
+      match.strikes = snap.strikes || [];
+      match.ice = snap.ice || [];
       Object.assign(match.bulb, snap.bulb || {});
       match.t = snap.t;
       snaps.push({ at, pos });

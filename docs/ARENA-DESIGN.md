@@ -133,6 +133,15 @@ Dropped as "just a projectile": Strange's bolts, Star-Lord's guns, Iron Man/Loki
   lets go on release, a quick tap = an uncharged punch at the nearest enemy, cancelling still lets it go, a
   hit while charging loses it (1 s wait), it lets go by itself after 3 s; Luke Cage's "can't be stunned"
   covers every non-punch hit (punches still make him flinch). Next: batch 2 (mutants).
+- 2026-11-30 (step 7, batch 2): Storm, Cyclops, Magneto, Nightcrawler, Jean Grey and Iceman built one at a
+  time (powers 25–30 in `test/arena-powers.test.js`), with bots, costume pieces, effects, online snapshot
+  fields (`strikes`, `ice`, `frozenT`) and picture cards (Fox X-Men films, X-Men Movies Wiki). Details settled
+  while building: Storm's gust also turns enemy shots round (they become hers); Storm flies 2 s, Magneto 3 s;
+  Cyclops' beam is blocked by a raised Cap shield (not reflected); Nightcrawler's tap picks the nearest enemy
+  he can see within 10 m and lands on the side they face away from; Jean's wave also sends a thrown Cap
+  shield home; Iceman's "ramp" is a 3.2 m ice ledge a jump up in front of him (one at a time, melts after
+  6 s; anyone can stand on it); frozen = can't move, jump, punch or cast for 1 s, and Luke Cage can't be
+  frozen. Next: batch 3 (Drax, Rocket, Groot).
 
 ## Step 7 — new heroes (Q&A 2026-11-30, all decided up front)
 Built batch by batch, one power at a time: rules + its own test → switched on → costume/effects →

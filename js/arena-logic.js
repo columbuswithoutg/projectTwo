@@ -89,6 +89,8 @@
       ironman_suit:  { fuel: 2.5, accel: 52, maxUp: 9 },
       torch_flame:   { fuel: 3.0, accel: 46, maxUp: 8 },
       falcon_wings:  { fuel: 1.0, accel: 42, maxUp: 7, glide: 2.2 },
+      storm_weather: { fuel: 2.0, accel: 44, maxUp: 8 },
+      magneto_metal: { fuel: 3.0, accel: 40, maxUp: 7 },
       refill: 1.5,           // seconds on the ground to refill a full tank
     },
     THOR: { dmg: 14, chainDmg: 8, chains: 2, chainRange: 4, stun: 0.45, width: 0.7 },
@@ -117,6 +119,13 @@
     CHI: { maxT: 1.5, minDmg: 10, maxDmg: 30, minKnock: 6, maxKnock: 18, reach: 1.9, width: 0.8, slow: 0.45, autoRelease: 3, lunge: 5, hitstun: 0.35, cancelCd: 1 },
     CAGE: { projMul: 0.5 },
     MOON: { punchMul: 1.4, takeMul: 0.8, knightSpeed: 1.25 },
+    // ----- step 7, batch 2 (mutants) -----
+    STORM: { warn: 0.5, r: 1.3, dmg: 22, stun: 0.6, gustR: 2.8, gustDmg: 4, gustKnock: 11 },
+    OPTIC: { dmg: 15, knock: 11, width: 0.5, show: 0.18 },
+    DEBRIS: { speed: 18, dmg: 6, count: 3, spread: 0.16, r: 0.22 },
+    BAMF: { strike: 12, knock: 6, behind: 0.8, immune: 0.4 },
+    TK: { half: 0.62, dmg: 10, knock: 12 },
+    ICE: { speed: 20, dmg: 8, freeze: 1, r: 0.24, ledgeW: 3.2, ledgeUp: 1.8, ledgeLife: 6, ledgeAhead: 0.6 },
   };
 
   // The room. Rects are { x, y, w, h } with (x, y) the bottom-left corner.
@@ -228,6 +237,25 @@
     { id: 'moon_switch', hero: 'Moon Knight', name: 'Switch', kind: 'active', cost: 3, ready: true,
       aim: 'self', cooldown: 1.5,
       blurb: 'Swap between two forms. Moon Knight: punches 40% harder and takes 20% less damage. Mr. Knight: 25% faster with an extra air jump.' },
+    // ----- step 7, batch 2: mutants -----
+    { id: 'storm_weather', hero: 'Storm', name: 'Weather', kind: 'active', cost: 6, ready: true,
+      aim: 'point', range: 10, cooldown: 4, tap: 'alt',
+      blurb: 'Aim at a spot: half a second later lightning strikes there (22 damage + a stun). Quick tap: a wind gust blows everyone near you away (4 damage) and turns shots back. Hold jump in the air to fly.' },
+    { id: 'cyclops_optic', hero: 'Cyclops', name: 'Optic Blast', kind: 'active', cost: 4, ready: true,
+      aim: 'line', range: 14, cooldown: 3.5,
+      blurb: 'An instant red beam: the first enemy it touches takes 15 damage and big knockback. It bounces once off a wall, so you can bank it.' },
+    { id: 'magneto_metal', hero: 'Magneto', name: 'Magnetism', kind: 'active', cost: 5, ready: true,
+      aim: 'line', range: 10, cooldown: 3,
+      blurb: 'Hurl 3 pieces of metal in a spread (6 damage each). Levitate: hold jump in the air to fly for 3 s.' },
+    { id: 'nightcrawler_bamf', hero: 'Nightcrawler', name: 'Teleport', kind: 'active', cost: 5, ready: true,
+      aim: 'point', range: 8, cooldown: 4, tap: 'alt',
+      blurb: 'Aim at a spot to teleport there (up to 8 m). Quick tap: appear behind the nearest enemy and strike (12 damage).' },
+    { id: 'jean_tk', hero: 'Jean Grey', name: 'Telekinetic Push', kind: 'active', cost: 4, ready: true,
+      aim: 'line', range: 6, cooldown: 4,
+      blurb: 'A wave of telekinesis in a cone: every enemy in it takes 10 damage and is thrown back, and enemy shots in it are wiped out.' },
+    { id: 'iceman_ice', hero: 'Iceman', name: 'Ice', kind: 'active', cost: 5, ready: true,
+      aim: 'line', range: 10, cooldown: 3, tap: 'alt',
+      blurb: 'Aimed: a freeze blast (8 damage, frozen solid for 1 s). Quick tap: an ice ramp in front of you that you can jump up onto; it melts after 6 s.' },
   ];
   const ABILITY_BY_ID = Object.fromEntries(ABILITIES.map((a) => [a.id, a]));
 
@@ -238,6 +266,10 @@
   // r.x - hw, and float rounding can leave it 4e-15 "inside", which the
   // vertical pass then "resolved" by lifting a giant onto the wall's top.
   const EPS = 1e-9;
+  // The room's one-way platforms plus any ice ledges in the match being stepped
+  // (set at the top of step(); every collision runs inside a step).
+  let curThins = null;
+  function thins() { return curThins || ROOM.thins; }
   function rectsOverlap(a, b) {
     return a.x < b.x + b.w - EPS && a.x + a.w > b.x + EPS && a.y < b.y + b.h - EPS && a.y + a.h > b.y + EPS;
   }
@@ -377,6 +409,7 @@
       stretchT: 0, stretchUx: 0, stretchUy: 0, stretchLen: 0,   // for drawing Reed's arm
       momentumT: 0,          // after a rocket burst: air steering can't cancel it yet
       chi: null,             // { t } while Iron Fist charges
+      frozenT: 0,            // frozen solid (Iceman)
       moon: has({ loadout: p.loadout || [] }, 'moon_switch') ? 'moon' : null,   // 'moon' | 'knight'
       bot: null,
     };
@@ -406,6 +439,8 @@
       fighters,
       decoys: [],            // Loki's copies (fighter-shaped, not in the standings)
       portals: [],           // { id, owner, x, y, life, pair }
+      strikes: [],           // Storm's lightning: { id, owner, x, y, t }
+      ice: [],               // Iceman's ledges (one-way platforms): { id, owner, x, y, w, life }
       bulb: { lit: true, darkT: 0, lockT: 0, swing: 0 },
       projectiles: [],
       nextId: 1,
@@ -510,7 +545,7 @@
     // One-way platforms: only catch a fighter falling onto the top from above.
     if (!noThins && dy <= 0 && f.dropT <= 0 && !f.onGround) {
       const hw = hwOf(f);
-      for (const p of ROOM.thins) {
+      for (const p of thins()) {
         if (f.x + hw <= p.x || f.x - hw >= p.x + p.w) continue;
         if (oldY >= p.y - 1e-6 && f.y <= p.y) {
           f.y = p.y;
@@ -533,7 +568,7 @@
   function onThin(f) {
     if (!f.onGround) return false;
     const hw = hwOf(f);
-    for (const p of ROOM.thins) {
+    for (const p of thins()) {
       if (Math.abs(f.y - p.y) < 1e-3 && f.x + hw > p.x && f.x - hw < p.x + p.w) return true;
     }
     return false;
@@ -600,7 +635,7 @@
   function clearStatuses(f) {
     f.hulk = false; f.blocking = false; f.invis = false; f.phased = false;
     f.size = 'normal'; f.beam = null; f.hex = null; f.dash = null; f.grapple = null; f.chi = null;
-    f.flingT = 0; f.rootT = 0; f.hitstun = 0; f.kinetic = 0;
+    f.flingT = 0; f.rootT = 0; f.hitstun = 0; f.kinetic = 0; f.frozenT = 0;
   }
 
   function knockOut(m, f) {
@@ -716,8 +751,9 @@
 
     const stunned = f.hitstun > 0;
     if (stunned) f.hitstun = Math.max(0, f.hitstun - dt);
-    const rooted = f.rootT > 0 || !!f.beam;
+    const rooted = f.rootT > 0 || !!f.beam || f.frozenT > 0;
     if (f.rootT > 0) f.rootT = Math.max(0, f.rootT - dt);
+    if (f.frozenT > 0) f.frozenT = Math.max(0, f.frozenT - dt);
 
     // --- horizontal ---
     const control = stunned ? 0 : 1;
@@ -946,6 +982,8 @@
       return true;
     }
 
+    // Quick-tap moves of the batch 2 heroes.
+    if (a.tap === 'alt' && c.alt && a.id !== 'cap_shield') return castAlt(m, f, a);
     // Toggles and self powers.
     if (a.aim === 'self' || (a.tap === 'alt' && c.alt)) return castSelf(m, f, a);
 
@@ -1007,6 +1045,28 @@
         newProjectile(m, f, 'club', o, ux * C.CLUB.speed, uy * C.CLUB.speed, { life: C.CLUB.life, r: C.CLUB.r, bounces: C.CLUB.bounces, hit: [], reflectable: true });
         break;
       case 'ironfist_chi': chiPunch(m, f, o, ux, uy); break;
+      case 'storm_weather': {
+        const sp = clampPoint(o.x + ux * dist, o.y + uy * dist, 0.3);
+        m.strikes.push({ id: m.nextId++, owner: f.id, x: sp.x, y: sp.y, t: C.STORM.warn });
+        m.events.push({ type: 'strikeWarn', id: f.id, x: sp.x, y: sp.y });
+        break;
+      }
+      case 'cyclops_optic': opticBlast(m, f, o, ux, uy, a.range); break;
+      case 'magneto_metal':
+        for (let k = -1; k <= 1; k++) {
+          const ang = Math.atan2(uy, ux) + k * C.DEBRIS.spread;
+          newProjectile(m, f, 'debris', o, Math.cos(ang) * C.DEBRIS.speed, Math.sin(ang) * C.DEBRIS.speed, { life: a.range / C.DEBRIS.speed, r: C.DEBRIS.r, reflectable: true, spin: k });
+        }
+        break;
+      case 'nightcrawler_bamf': {
+        const sp = clampPoint(o.x + ux * dist, o.y + uy * dist, 0);
+        ok = blinkTo(m, f, sp.x, sp.y - hOf(f) / 2);
+        break;
+      }
+      case 'jean_tk': tkPush(m, f, o, ux, uy, a.range); break;
+      case 'iceman_ice':
+        newProjectile(m, f, 'ice', o, ux * C.ICE.speed, uy * C.ICE.speed, { life: a.range / C.ICE.speed, r: C.ICE.r, reflectable: true });
+        break;
       case 'falcon_wings':
         newProjectile(m, f, 'redwing', o, ux * C.REDWING.speed, uy * C.REDWING.speed, { life: (a.range * 1.5) / C.REDWING.speed, r: C.REDWING.r, homing: { turn: C.REDWING.turn, cone: C.REDWING.cone, speed: C.REDWING.speed }, reflectable: true });
         break;
@@ -1056,6 +1116,132 @@
     f.cds[id] = a.cooldown;
     m.events.push({ type: 'cast', id: f.id, ability: id, ax: f.facing, ay: 0 });
     return true;
+  }
+
+  // A point kept inside the room, `pad` from the walls / floor / ceiling.
+  function clampPoint(x, y, pad) {
+    return { x: clamp(x, pad + 0.4, ROOM.w - pad - 0.4), y: clamp(y, pad, ROOM.h - pad - 0.2) };
+  }
+
+  // Quick-tap moves (tap: 'alt') of Storm, Nightcrawler and Iceman.
+  function castAlt(m, f, a) {
+    let ok = true;
+    if (a.id === 'storm_weather') {
+      const c0 = center(f);
+      for (const t of targets(m)) {
+        if (t === f || t.owner === f.id || !t.alive) continue;
+        const c = center(t);
+        const dx = c.x - c0.x, dy = c.y - c0.y;
+        const d = Math.hypot(dx, dy);
+        if (d > C.STORM.gustR + hwOf(t)) continue;
+        const ux = d > 1e-6 ? dx / d : f.facing, uy = d > 1e-6 ? dy / d : 0;
+        damage(m, t, f, C.STORM.gustDmg, ux * C.STORM.gustKnock, Math.max(uy * C.STORM.gustKnock, 4), 0.25, { noBlock: true });
+      }
+      // Shots caught in the gust turn round (they're hers now).
+      for (const p of m.projectiles) {
+        if (p.owner === f.id || p.kind === 'shield' || Math.hypot(p.x - c0.x, p.y - c0.y) > C.STORM.gustR) continue;
+        p.vx = -p.vx; p.vy = -p.vy; p.owner = f.id; p.reflected = true; p.life = Math.max(p.life, 0.8);
+      }
+      m.events.push({ type: 'gust', id: f.id, x: c0.x, y: c0.y, r: C.STORM.gustR });
+    } else if (a.id === 'nightcrawler_bamf') {
+      // Behind the nearest enemy he can see (within twice the blink range), then strike.
+      let best = null, bd = a.range * 1.25;
+      for (const t of targets(m)) {
+        if (t === f || t.owner === f.id || !t.alive || t.phased || !canSee(m, f, t)) continue;
+        const d = Math.hypot(t.x - f.x, t.y - f.y);
+        if (d < bd) { bd = d; best = t; }
+      }
+      if (!best) ok = false;
+      else {
+        const side = -best.facing || 1;
+        ok = blinkTo(m, f, best.x + side * (C.BAMF.behind * scaleOf(best) + hwOf(f)), best.y);
+        if (ok) {
+          f.facing = best.x > f.x ? 1 : -1;
+          damage(m, best, f, C.BAMF.strike, f.facing * C.BAMF.knock, 4, 0.3, { srcX: f.x });
+        }
+      }
+    } else if (a.id === 'iceman_ice') {
+      // A ledge just in front, up where a jump lands; replaces his last one.
+      const w = C.ICE.ledgeW;
+      const x0 = f.facing > 0 ? f.x + C.ICE.ledgeAhead : f.x - C.ICE.ledgeAhead - w;
+      const x = clamp(x0, 0, ROOM.w - w);
+      const y = Math.min(f.y + C.ICE.ledgeUp, ROOM.h - 3);
+      m.ice = m.ice.filter((l) => l.owner !== f.id);
+      const l = { id: m.nextId++, owner: f.id, x, y, w, life: C.ICE.ledgeLife };
+      m.ice.push(l);
+      m.events.push({ type: 'iceLedge', id: f.id, x, y, w });
+    } else ok = false;
+    if (!ok) { m.events.push({ type: 'fizzle', id: f.id, ability: a.id }); f.cds[a.id] = 0.3; return false; }
+    f.cds[a.id] = a.cooldown;
+    f.shield = 0; f.invis = false; f.blocking = false;
+    m.events.push({ type: 'cast', id: f.id, ability: a.id, ax: f.facing, ay: 0, alt: true });
+    return true;
+  }
+
+  // Nightcrawler: appear with the feet at (x, y), inside the room.
+  function blinkTo(m, f, x, y) {
+    const fx0 = f.x, fy0 = f.y;
+    f.x = x; f.y = Math.max(0, y);
+    clampInRoom(f);
+    f.vx = 0; f.vy = 0;
+    f.onGround = f.y <= 1e-6;
+    f.portalT = C.BAMF.immune;
+    f.punchT = -1; f.rootT = 0; f.grapple = null;
+    m.events.push({ type: 'bamf', id: f.id, x0: fx0, y0: fy0 + hOf(f) / 2, x1: f.x, y1: f.y + hOf(f) / 2 });
+    return true;
+  }
+
+  // Cyclops: instant beam to the first enemy; it bounces once off a wall.
+  function opticBlast(m, f, o, ux, uy, range) {
+    const pts = [{ x: o.x, y: o.y }];
+    let x = o.x, y = o.y, left = range, hitT = null;
+    for (let leg = 0; leg < 2 && left > 0.1; leg++) {
+      const hit = rayHit(m, f, x, y, ux, uy, left, C.OPTIC.width);
+      const wall = wallDist(x, y, ux, uy, left);
+      if (hit && hit.d <= wall) { pts.push({ x: x + ux * hit.d, y: y + uy * hit.d }); hitT = hit.t; break; }
+      x += ux * wall; y += uy * wall;
+      pts.push({ x, y });
+      left -= wall;
+      if (left <= 0.1) break;
+      // Which face did it meet? Flip that component.
+      const probeX = { x: x + ux * 0.05 - 0.01, y: y - 0.01, w: 0.02, h: 0.02 };
+      const inX = ROOM.solids.some((r) => rectsOverlap(probeX, r)) && !ROOM.solids.some((r) => rectsOverlap({ x: x - 0.01, y: y + uy * 0.05 - 0.01, w: 0.02, h: 0.02 }, r));
+      if (inX) ux = -ux; else uy = -uy;
+      x += ux * 0.02; y += uy * 0.02;
+      if (leg === 0) m.events.push({ type: 'opticBounce', x, y });
+    }
+    m.events.push({ type: 'optic', id: f.id, pts });
+    if (hitT) {
+      const last = pts[pts.length - 2];
+      damage(m, hitT, f, C.OPTIC.dmg, ux * C.OPTIC.knock, Math.max(uy * C.OPTIC.knock, 3), 0.3, { srcX: last.x, vx: ux });
+    }
+  }
+
+  // Jean Grey: a cone of force. Enemies in it are hit and thrown; enemy
+  // shots in it are wiped out.
+  function tkPush(m, f, o, ux, uy, range) {
+    const cosH = Math.cos(C.TK.half);
+    const inCone = (x, y, pad) => {
+      const dx = x - o.x, dy = y - o.y;
+      const d = Math.hypot(dx, dy);
+      if (d > range + pad) return false;
+      return d < 0.5 + pad || (dx * ux + dy * uy) / d >= cosH;
+    };
+    for (const t of targets(m)) {
+      if (t === f || t.owner === f.id || !t.alive) continue;
+      const c = center(t);
+      if (!inCone(c.x, c.y, hwOf(t))) continue;
+      const dx = c.x - o.x, dy = c.y - o.y;
+      const d = Math.hypot(dx, dy) || 1;
+      damage(m, t, f, C.TK.dmg, (dx / d) * C.TK.knock, Math.max((dy / d) * C.TK.knock, 4), 0.3, { srcX: o.x });
+    }
+    const before = m.projectiles.length;
+    m.projectiles = m.projectiles.filter((p) => {
+      if (p.owner === f.id || !inCone(p.x, p.y, p.r)) return true;
+      if (p.kind === 'shield') { p.returning = true; return true; }
+      return false;
+    });
+    m.events.push({ type: 'tkWave', id: f.id, x: o.x, y: o.y, ux, uy, range, half: C.TK.half, wiped: before - m.projectiles.length });
   }
 
   // Iron Fist: let the stored chi go along the aim. Damage and knockback grow
@@ -1268,7 +1454,7 @@
     let best = wallDist(o.x, o.y, ux, uy, range);
     let hitWall = best < range;
     let thin = null;
-    for (const p of ROOM.thins) {
+    for (const p of thins()) {
       const r = { x: p.x, y: p.y - ROOM.THIN_T, w: p.w, h: ROOM.THIN_T };
       const t = segRect(o.x, o.y, ux * range, uy * range, r);
       if (t !== null && t > 0 && t * range < best) { best = t * range; hitWall = true; thin = p; }
@@ -1379,6 +1565,12 @@
       case 'redwing': return res(C.REDWING.dmg, Math.sign(vx) * 2, 1.5, 0.15);
       case 'shield': return res(C.SHIELD.dmg, Math.sign(vx) * 5, 3, 0.3);
       case 'club': return res(C.CLUB.dmg, Math.sign(vx) * 3.5, 2.5, 0.2);
+      case 'debris': return res(C.DEBRIS.dmg, Math.sign(vx) * 3, 2, 0.15);
+      case 'ice': {
+        const r = res(C.ICE.dmg, Math.sign(vx) * 1, 0.5, C.ICE.freeze);
+        if (r === true && t.alive && !t.isDecoy && !unbreakable(t)) { t.frozenT = C.ICE.freeze; t.vx = 0; m.events.push({ type: 'frozen', id: t.id, by: p.owner }); }
+        return r;
+      }
       default: return false;
     }
   }
@@ -1467,6 +1659,7 @@
     if (f.phased) return 'phase';
     if (f.beam) return 'beam';
     if (f.chi) return 'charge';
+    if (f.frozenT > 0) return 'frozen';
     if (f.hitstun > 0) return 'hurt';
     if (f.punchT >= 0) return f.punchUp ? 'uppunch' : 'punch';
     if (f.wall !== 0) return 'wallslide';
@@ -1483,6 +1676,9 @@
     m.events = [];
     if (m.ended) return m.events;
     m.t += d;
+    if (!m.ice) m.ice = [];
+    if (!m.strikes) m.strikes = [];
+    curThins = m.ice.length ? ROOM.thins.concat(m.ice) : ROOM.thins;
 
     // Bulb timers.
     const b = m.bulb;
@@ -1524,6 +1720,34 @@
     }
     stepProjectiles(m, d);
 
+    // Storm's lightning lands after its warning.
+    if (m.strikes.length) {
+      for (const s of m.strikes) {
+        s.t -= d;
+        if (s.t > 0) continue;
+        const owner = fighterById(m, s.owner);
+        for (const t of targets(m)) {
+          if (!t.alive || t.id === s.owner || t.owner === s.owner) continue;
+          const b = box(t);
+          const nx = clamp(s.x, b.x, b.x + b.w), ny = clamp(s.y, b.y, b.y + b.h);
+          if (Math.hypot(nx - s.x, ny - s.y) > C.STORM.r) continue;
+          damage(m, t, owner && owner.alive ? owner : null, C.STORM.dmg, Math.sign(t.x - s.x || 1) * 3, 5, C.STORM.stun, { noBlock: true, proj: true });
+        }
+        m.events.push({ type: 'strike', id: s.owner, x: s.x, y: s.y, r: C.STORM.r });
+      }
+      m.strikes = m.strikes.filter((s) => s.t > 0);
+    }
+    // Ice ledges melt.
+    if (m.ice.length) {
+      for (const l of m.ice) l.life -= d;
+      const melted = m.ice.filter((l) => l.life <= 0);
+      if (melted.length) {
+        m.ice = m.ice.filter((l) => l.life > 0);
+        for (const l of melted) m.events.push({ type: 'iceMelt', x: l.x + l.w / 2, y: l.y });
+      }
+    }
+    curThins = null;
+
     // End of match: one (or no) fighter with lives left, or the clock ran out.
     const left = m.fighters.filter((f) => !f.out);
     if (m.fighters.length > 1 && left.length <= 1) finish(m, left[0] || null);
@@ -1557,7 +1781,7 @@
 
   // Powers a bot fires at an enemy in range (the rest have their own rules below).
   const BOT_ATTACKS = ['spidey_web', 'thor_mjolnir', 'cm_beam', 'wanda_hex', 'ironman_suit', 'panther_dash',
-    'cap_shield', 'hawkeye_arrow', 'torch_flame', 'reed_stretch', 'widow_bite', 'falcon_wings', 'dd_club'];
+    'cap_shield', 'hawkeye_arrow', 'torch_flame', 'reed_stretch', 'widow_bite', 'falcon_wings', 'dd_club', 'cyclops_optic', 'magneto_metal', 'jean_tk', 'iceman_ice'];
 
   function botPower(m, f, sk, bs, dt, out) {
     if (bs.goalBulb) return;
@@ -1593,6 +1817,7 @@
         const ang = Math.atan2(tg.dy, tg.dx) + (m.rng() - 0.5) * sk.aimSlop * 0.5;
         return { id, ax: Math.cos(ang), ay: Math.sin(ang) };
       };
+      if (id === 'iceman_ice' && f.onGround && bs.goalY - f.y > 1.5 && m.rng() < 0.25) { out.cast = { id, alt: true }; return; }
       if (BOT_ATTACKS.indexOf(id) !== -1) {
         if (id === 'cap_shield') {
           // Raise the shield against an incoming shot, otherwise throw it.
@@ -1614,6 +1839,21 @@
         if (f.phased && !near(4)) { out.cast = { id }; return; }
       } else if (id === 'loki_decoys') {
         if (near(6)) { out.cast = { id }; return; }
+      } else if (id === 'storm_weather') {
+        // Gust when crowded, otherwise lightning where the target stands (leading a runner a little).
+        if (near(2.2)) { out.cast = { id, alt: true }; return; }
+        const tg = near(a.range);
+        if (tg) {
+          const lead = tg.t.vx * C.STORM.warn * 0.6;
+          const o = castOrigin(f);
+          out.cast = { id, ax: tg.t.x + lead - o.x, ay: tg.t.y + 0.9 - o.y };
+          return;
+        }
+      } else if (id === 'nightcrawler_bamf') {
+        const tg = near(a.range * 1.2);
+        if (tg && tg.d > 2) { out.cast = { id, alt: true }; return; }
+        const dx = bs.goalX - f.x, dy = bs.goalY - f.y;
+        if (!tg && Math.hypot(dx, dy) > 7 && m.rng() < 0.3) { out.cast = { id, ax: dx, ay: dy + 1 }; return; }
       } else if (id === 'ironfist_chi') {
         if (!f.chi && near(4.5)) { bs.chiHold = 0.3 + m.rng() * 1.2; out.cast = { id, charge: true }; return; }
       } else if (id === 'moon_switch') {
@@ -1692,7 +1932,7 @@
       // swap targets half way and drop the bot back down every time.
       let next = bs.climb;
       if (!next) {
-        for (const p of ROOM.thins) {
+        for (const p of thins()) {
           if (p.y <= f.y + 0.2 || p.y > f.y + 3.9) continue;
           const cx = clamp(bs.goalX, p.x + 0.6, p.x + p.w - 0.6);
           // Near me, but also toward the goal (so it climbs the right side).

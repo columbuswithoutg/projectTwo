@@ -744,6 +744,188 @@ test('Moon Knight Switch: Moon Knight hits 40% harder and takes 20% less; Mr. Kn
   assert.ok(botsUse('moon_switch') > 3, 'bots switch');
 });
 
+// ===== step 7, batch 2 (mutants) =====
+function aimTo(f, x, y) { const o = A.castOrigin(f); return { ax: x - o.x, ay: y - o.y }; }
+
+// ---- 25. Storm: Weather ----
+test('Storm: lightning lands at the aimed spot after 0.5 s (22 + stun, misses who left); a quick tap gusts enemies away and turns shots; flight', () => {
+  ready('storm_weather');
+  const m = match([{ id: 's', loadout: ['storm_weather'] }, { id: 'a' }, { id: 'b' }]);
+  const [s, a, b] = m.fighters;
+  place(s, 4, 0); place(a, 10, 0); place(b, 16, 0);
+  const v = aimTo(s, 10, 1);
+  const ev = castAt(m, s, 'storm_weather', v.ax, v.ay);
+  assert.ok(ev.some((e) => e.type === 'strikeWarn'), 'a warning first');
+  assert.equal(a.hp, C.MAX_HP, 'nothing yet');
+  run(m, C.STORM.warn - 0.1, () => ({ s: {}, a: {}, b: {} }));
+  assert.equal(a.hp, C.MAX_HP, 'still the warning');
+  run(m, 0.2, () => ({ s: {}, a: {}, b: {} }));
+  assert.equal(a.hp, C.MAX_HP - C.STORM.dmg, 'struck for 22');
+  assert.ok(a.hitstun > 0.3, 'stunned');
+  assert.equal(b.hp, C.MAX_HP, 'b far away');
+  // Someone who runs out of the spot in time is missed.
+  s.cds = {};
+  place(b, 16, 0);
+  const v2 = aimTo(s, 16, 1);
+  castAt(m, s, 'storm_weather', v2.ax, v2.ay);
+  run(m, 0.6, () => ({ b: { mx: 1 }, s: {}, a: {} }));
+  assert.equal(b.hp, C.MAX_HP, 'dodged');
+  // Gust: blows close enemies away and turns a shot round.
+  const m2 = match([{ id: 's', loadout: ['storm_weather'] }, { id: 'n' }, { id: 'i', loadout: ['ironman_suit'] }]);
+  const [s2, n, i] = m2.fighters;
+  place(s2, 12, 0); place(n, 10.8, 0); place(i, 20, 0);
+  castAt(m2, i, 'ironman_suit', -1, 0.02);
+  run(m2, 0.2, () => ({ s: {}, n: {}, i: {} }));
+  const shot = m2.projectiles[0];
+  assert.ok(shot && Math.abs(shot.x - s2.x) < C.STORM.gustR, 'repulsor close: ' + (shot && shot.x));
+  const g = stepEv(m2, { s: { cast: { id: 'storm_weather', alt: true } } });
+  assert.ok(g.some((e) => e.type === 'gust'));
+  assert.equal(n.hp, C.MAX_HP - C.STORM.gustDmg);
+  assert.ok(n.vx < -8, 'thrown away: ' + n.vx);
+  assert.equal(shot.owner, 's', 'the shot is hers now');
+  assert.ok(shot.vx > 0, 'flying back');
+  assert.ok(A.flyStats(s2), 'Storm flies');
+  assert.ok(botsUse('storm_weather') > 5, 'bots use it');
+});
+
+// ---- 26. Cyclops: Optic Blast ----
+test('Optic Blast: instant, first enemy only (15 + knockback), banks off one wall', () => {
+  ready('cyclops_optic');
+  const m = match([{ id: 'c', loadout: ['cyclops_optic'] }, { id: 'a' }, { id: 'b' }]);
+  const [c, a, b] = m.fighters;
+  place(c, 4, 0); place(a, 12, 0); place(b, 16, 0);
+  const ev = castAt(m, c, 'cyclops_optic', 1, 0);
+  assert.equal(a.hp, C.MAX_HP - C.OPTIC.dmg, 'hit at once');
+  assert.equal(b.hp, C.MAX_HP, 'only the first');
+  assert.ok(a.vx > 8, 'knockback');
+  assert.ok(ev.some((e) => e.type === 'optic'));
+  // Bank shot: fire right-down into the floor, it bounces up to someone the straight line misses.
+  const m2 = match([{ id: 'c', loadout: ['cyclops_optic'] }, { id: 't' }]);
+  const [c2, t] = m2.fighters;
+  place(c2, 4, 3); c2.onGround = true;   // on the low left platform
+  const o = A.castOrigin(c2);
+  // Down to the floor at x=8, so it comes back up toward (12, ~4).
+  place(t, 11.6, 3.2); t.onGround = false;
+  const ev2 = castAt(m2, c2, 'cyclops_optic', 8 - o.x, 0 - o.y);
+  assert.ok(ev2.some((e) => e.type === 'opticBounce'), 'bounced');
+  assert.ok(t.hp < C.MAX_HP, 'the bank shot hit: ' + t.hp);
+  assert.ok(botsUse('cyclops_optic') > 5);
+});
+
+// ---- 27. Magneto: Magnetism ----
+test('Magnetism: 3 pieces of metal in a spread (6 each), and 3 s of flight', () => {
+  ready('magneto_metal');
+  const m = match([{ id: 'g', loadout: ['magneto_metal'] }, { id: 'a' }]);
+  const [g, a] = m.fighters;
+  place(g, 6, 0); place(a, 9, 0);
+  castAt(m, g, 'magneto_metal', 1, 0.05);
+  assert.equal(m.projectiles.filter((p) => p.kind === 'debris').length, 3, 'three pieces');
+  run(m, 0.4, () => ({ g: {}, a: {} }));
+  const dmg = C.MAX_HP - a.hp;
+  assert.ok(dmg >= C.DEBRIS.dmg * 2 && dmg <= C.DEBRIS.dmg * 3, 'up close most pieces land: ' + dmg);
+  assert.equal(A.flyStats(g).fuel, 3, 'levitates 3 s');
+  // Fly up: hold jump after the double jump.
+  place(g, 6, 0);
+  run(m, 1.2, (k) => ({ g: { jump: k === 0 || k === 20 || k > 22 } }));
+  assert.ok(g.y > 6, 'flew up: ' + g.y.toFixed(2));
+  assert.ok(botsUse('magneto_metal') > 5);
+});
+
+// ---- 28. Nightcrawler: Teleport ----
+test('Teleport: aimed = blink to the spot (8 m max, stays in the room); quick tap = behind the nearest enemy + 12', () => {
+  ready('nightcrawler_bamf');
+  const m = match([{ id: 'n', loadout: ['nightcrawler_bamf'] }, { id: 'e' }]);
+  const [n, e] = m.fighters;
+  place(n, 6, 0); place(e, 20, 0);
+  const v = aimTo(n, 10, 7);
+  const ev = castAt(m, n, 'nightcrawler_bamf', v.ax, v.ay);
+  assert.ok(ev.some((x) => x.type === 'bamf'));
+  const c = A.center(n);
+  assert.ok(Math.abs(c.x - 10) < 0.2 && Math.abs(c.y - 7) < 0.2, 'at the spot: ' + c.x.toFixed(2) + ',' + c.y.toFixed(2));
+  // Capped at 8 m.
+  n.cds = {}; place(n, 6, 0);
+  const o = A.castOrigin(n);
+  castAt(m, n, 'nightcrawler_bamf', 50, 0);
+  assert.ok(Math.abs(A.center(n).x - (o.x + 8)) < 0.3, '8 m max');
+  // Aimed into a wall: stays inside.
+  n.cds = {}; place(n, 24, 0);
+  castAt(m, n, 'nightcrawler_bamf', 8, 0);
+  assert.ok(n.x + A.hwOf(n) <= ROOM.w + 1e-6);
+  // Quick tap: behind the enemy (who faces left, toward x<), and hits.
+  n.cds = {}; place(n, 6, 0); place(e, 12, 0); e.facing = -1;
+  stepEv(m, { n: { cast: { id: 'nightcrawler_bamf', alt: true } } });
+  assert.ok(n.x > e.x, 'behind them (on the side they face away from)');
+  assert.equal(n.facing, -1, 'facing them');
+  assert.equal(e.hp, C.MAX_HP - C.BAMF.strike);
+  // No enemy in sight: fizzles.
+  const m2 = match([{ id: 'n', loadout: ['nightcrawler_bamf'] }, { id: 'far' }]);
+  place(m2.fighters[0], 2, 0); place(m2.fighters[1], 24, 9.5);
+  const f2 = stepEv(m2, { n: { cast: { id: 'nightcrawler_bamf', alt: true } } });
+  assert.ok(f2.some((x) => x.type === 'fizzle'));
+  assert.ok(botsUse('nightcrawler_bamf') > 5);
+});
+
+// ---- 29. Jean Grey: Telekinetic Push ----
+test('Telekinetic Push: everyone in the cone takes 10 and is thrown; not behind her; enemy shots in it vanish', () => {
+  ready('jean_tk');
+  const m = match([{ id: 'j', loadout: ['jean_tk'] }, { id: 'a' }, { id: 'b' }, { id: 'back' }, { id: 'i', loadout: ['ironman_suit'] }]);
+  const [j, a, b, bk, i] = m.fighters;
+  place(j, 10, 0); place(a, 12, 0); place(b, 14.5, 0); place(bk, 8, 0); place(i, 22, 3); i.onGround = true;
+  castAt(m, i, 'ironman_suit', -1, -0.2);   // over a and b's heads, into the cone
+  run(m, 0.2, () => ({ j: {}, a: {}, b: {}, back: {}, i: {} }));
+  assert.equal(m.projectiles.length, 1);
+  const p = m.projectiles[0];
+  assert.ok(p.x - j.x < 6, 'shot is inside the cone range: ' + p.x);
+  // a and b got shot? Re-place so they're fresh.
+  a.hp = b.hp = bk.hp = C.MAX_HP;
+  place(a, 12, 0); place(b, 14.5, 0); place(bk, 8, 0);
+  const ev = castAt(m, j, 'jean_tk', 1, 0);
+  assert.equal(a.hp, C.MAX_HP - C.TK.dmg);
+  assert.equal(b.hp, C.MAX_HP - C.TK.dmg, 'everyone in the cone');
+  assert.equal(bk.hp, C.MAX_HP, 'not behind her');
+  assert.ok(a.vx > 8);
+  assert.equal(m.projectiles.length, 0, 'the shot was wiped out');
+  assert.ok(ev.some((e) => e.type === 'tkWave' && e.wiped === 1));
+  assert.ok(botsUse('jean_tk') > 5);
+});
+
+// ---- 30. Iceman: Ice ----
+test('Ice: a freeze blast (8, frozen 1 s: no moving / jumping / punching); quick tap makes a ledge you can stand on, gone after 6 s', () => {
+  ready('iceman_ice');
+  const m = match([{ id: 'i', loadout: ['iceman_ice'] }, { id: 'v' }, { id: 'l', loadout: ['cage_skin'] }]);
+  const [ic, v, l] = m.fighters;
+  place(ic, 6, 0); place(v, 10, 0); place(l, 20, 9.5);
+  castAt(m, ic, 'iceman_ice', 1, 0.02);
+  run(m, 0.25, () => ({ v: { mx: -1 }, i: {}, l: {} }));
+  assert.equal(v.hp, C.MAX_HP - C.ICE.dmg);
+  assert.ok(v.frozenT > 0.6, 'frozen');
+  assert.equal(A.animOf(v), 'frozen');
+  const x0 = v.x;
+  run(m, 0.4, (k) => ({ v: { mx: -1, jump: k === 0, punch: k === 1 }, i: {}, l: {} }));
+  assert.ok(Math.abs(v.x - x0) < 0.3 && v.y === 0 && v.punchT < 0, 'cannot move, jump or punch');
+  run(m, 0.6, () => ({ v: {}, i: {}, l: {} }));
+  assert.equal(v.frozenT, 0, 'thawed');
+  // Luke Cage can't be frozen.
+  place(l, 10, 0); place(v, 20, 9.5); place(ic, 6, 0); ic.cds = {};
+  castAt(m, ic, 'iceman_ice', 1, 0.02);
+  run(m, 0.25, () => ({ v: {}, i: {}, l: {} }));
+  assert.ok(l.hp < C.MAX_HP && l.frozenT === 0, 'Cage: hurt (half) but not frozen');
+  // The ledge.
+  ic.cds = {}; place(ic, 6, 0); ic.facing = 1;
+  const ev = stepEv(m, { i: { cast: { id: 'iceman_ice', alt: true } } });
+  assert.ok(ev.some((e) => e.type === 'iceLedge'));
+  assert.equal(m.ice.length, 1);
+  const ledge = m.ice[0];
+  assert.ok(ledge.x > ic.x && Math.abs(ledge.y - C.ICE.ledgeUp) < 1e-6, 'in front, up a jump');
+  // Jump onto it.
+  run(m, 1.2, (k) => ({ i: { mx: k > 5 && k < 30 ? 1 : 0, jump: k === 6 } }));
+  assert.ok(ic.onGround && Math.abs(ic.y - ledge.y) < 1e-6, 'standing on the ice: y=' + ic.y.toFixed(2));
+  run(m, C.ICE.ledgeLife, () => ({ i: {} }));
+  assert.equal(m.ice.length, 0, 'melted');
+  assert.ok(ic.y < ledge.y, 'fell when it melted');
+  assert.ok(botsUse('iceman_ice') > 5);
+});
+
 // ---- all together ----
 test('every power together: 12 bots on random loadouts across seeds — no crash, nobody leaves the room, matches finish, every power gets used', () => {
   assert.equal(A.ABILITIES.filter((a) => !a.ready).length, 0, 'all powers switched on');
