@@ -170,6 +170,12 @@ test('a match: start needs 2 fighters, inputs move my fighter, snapshots stream,
   assert.equal(pk.strikes.length, 1);
   assert.equal(pk.ice.length, 1);
   assert.equal(pk.fighters[1].frozenT, 0.5);
+  // …and Mysterio's fog, Thanos' gauntlet charge and the glider.
+  pm.fogs.push({ id: 99, owner: 's', x: 5, y: 2, r: 2.6, life: 3 });
+  pm.fighters[0].snapM = 0.25; pm.fighters[0].glider = true;
+  const pk2 = w.arena.packMatch(pm);
+  assert.equal(pk2.fogs.length, 1);
+  assert.deepEqual([pk2.fighters[0].snapM, pk2.fighters[0].glider], [0.25, true]);
   // Drop → bot; resume → back.
   b.drop();
   assert.equal(ben.isBot, true);

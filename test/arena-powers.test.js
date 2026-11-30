@@ -1017,6 +1017,163 @@ test('Root Grab: roots run left/right along the surface Groot stands on, hold th
   assert.ok(botsUse('groot_roots') > 3);
 });
 
+// ===== step 7, batch 4 (villains) =====
+
+// ---- 34. Thanos: Snap ----
+test('Snap: the gauntlet fills from damage dealt and taken; full → every enemy loses 50 (shields, Hulk, blocks do not help); those it finishes turn to dust', () => {
+  ready('thanos_snap');
+  const m = match([{ id: 't', loadout: ['thanos_snap'] }, { id: 'a' }, { id: 'h', loadout: ['hulk_rage'] }, { id: 'low' }]);
+  const [t, a, h, low] = m.fighters;
+  place(t, 4, 0); place(a, 10, 0); place(h, 14, 0); place(low, 20, 0);
+  // Not full: fizzles.
+  let ev = stepEv(m, { t: { cast: { id: 'thanos_snap' } } });
+  assert.ok(ev.some((e) => e.type === 'fizzle'));
+  assert.equal(a.hp, C.MAX_HP);
+  // Fills from damage dealt and taken (120 in all).
+  place(a, 4.8, 0); a.facing = -1; t.facing = 1;
+  run(m, 0.3, (k) => ({ t: { punch: k === 0 }, a: {} }));
+  assert.ok(Math.abs(t.snapM - C.PUNCH.dmg / C.SNAP.need) < 1e-6, 'dealt 12 → 10%: ' + t.snapM);
+  run(m, 0.6, () => ({ t: {}, a: {} }));
+  place(t, 4, 0); place(a, 4.8, 0); a.facing = -1;
+  run(m, 0.3, (k) => ({ a: { punch: k === 0 }, t: {} }));
+  assert.ok(Math.abs(t.snapM - 2 * C.PUNCH.dmg / C.SNAP.need) < 1e-6, 'taken counts too');
+  // Full: snap.
+  t.snapM = 1; t.cds = {}; t.hitstun = 0;   // (still flinching from that punch)
+  a.hp = 80; place(a, 10, 0); h.shield = 1.5;   // a spawn shield doesn't help
+  stepEv(m, { h: { cast: { id: 'hulk_rage' } } });
+  low.hp = 30;
+  const tHp = t.hp;
+  ev = stepEv(m, { t: { cast: { id: 'thanos_snap' } } });
+  assert.ok(ev.some((e) => e.type === 'snap'));
+  assert.equal(a.hp, 30, '80 - 50');
+  assert.equal(h.hp, C.MAX_HP - C.SNAP.dmg, 'Hulk and the shield do not soften it');
+  assert.equal(low.alive, false, 'finished');
+  assert.ok(ev.some((e) => e.type === 'dusted' && e.id === 'low' && e.by === 't'), 'turned to dust');
+  assert.equal(t.kills, 1);
+  assert.equal(t.snapM, 0, 'the gauntlet is empty again');
+  assert.equal(t.hp, tHp, 'not himself');
+  assert.ok(botsUse('thanos_snap', [], 120) >= 1, 'bots snap');
+});
+
+// ---- 35. Ultron: Upload ----
+test('Upload: the first knock-out puts Ultron straight into a new body with the life kept (the KO still counts); the second is normal', () => {
+  ready('ultron_upload');
+  const m = match([{ id: 'u', loadout: ['ultron_upload'] }, { id: 'k' }], { stocks: 2 });
+  const [u, k] = m.fighters;
+  place(u, 10, 0); place(k, 10.8, 0); k.facing = -1;
+  u.hp = 5;
+  const ev = [];
+  run(m, 0.3, (i) => { return { k: { punch: i === 0 }, u: {} }; });
+  assert.equal(u.alive, true, 'back at once');
+  assert.equal(u.stocks, 2, 'life kept');
+  assert.equal(u.hp, C.MAX_HP);
+  assert.equal(u.uploaded, true);
+  assert.equal(k.kills, 1, 'the KO still counts');
+  // Second time: a normal knock-out.
+  run(m, C.SPAWN_SHIELD + 0.1, () => ({ k: {}, u: {} }));
+  place(u, 10, 0); place(k, 10.8, 0); k.facing = -1; u.hp = 5;
+  k.punchCd = 0;
+  run(m, 0.3, (i) => ({ k: { punch: i === 0 }, u: {} }));
+  assert.equal(u.alive, false);
+  assert.equal(u.stocks, 1);
+  // Snap victims upload too (no dust).
+  const m2 = match([{ id: 't', loadout: ['thanos_snap'] }, { id: 'u', loadout: ['ultron_upload'] }]);
+  m2.fighters[1].hp = 20; m2.fighters[1].shield = 0; m2.fighters[0].snapM = 1;
+  const e2 = stepEv(m2, { t: { cast: { id: 'thanos_snap' } } });
+  assert.equal(m2.fighters[1].alive, true);
+  assert.ok(e2.some((e) => e.type === 'upload') && !e2.some((e) => e.type === 'dusted'));
+  botsUse('ultron_upload', ['spidey_web'], 30);
+});
+
+// ---- 36. Green Goblin: Pumpkin Bombs ----
+test('Pumpkin Bombs: a lobbed bomb bounces once then explodes (16 to everyone near); goes off on contact; on a fuse in the air', () => {
+  ready('goblin_bombs');
+  const m = match([{ id: 'g', loadout: ['goblin_bombs'] }, { id: 'a' }, { id: 'b' }]);
+  const [g, a, b] = m.fighters;
+  place(g, 4, 0); place(a, 20, 9.5); place(b, 24, 9.5);
+  castAt(m, g, 'goblin_bombs', 1, 0.3);
+  const p = m.projectiles[0];
+  assert.equal(p.kind, 'pumpkin');
+  let bounce = 0, boom = null;
+  for (let i = 0; i < 200 && !boom; i++) for (const e of stepEv(m, {})) { if (e.type === 'pumpkinBounce') bounce++; if (e.type === 'pumpkinBoom') boom = e; }
+  assert.equal(bounce, 1, 'one bounce');
+  assert.ok(boom, 'then it explodes');
+  // Everyone near the blast takes 16 (and the thrower doesn't).
+  const m2 = match([{ id: 'g', loadout: ['goblin_bombs'] }, { id: 'a' }, { id: 'b' }]);
+  const [g2, a2, b2] = m2.fighters;
+  place(g2, 4, 0); place(a2, 8, 0); place(b2, 9, 0);
+  castAt(m2, g2, 'goblin_bombs', 1, 0);
+  run(m2, 0.6, () => ({ g: {}, a: {}, b: {} }));
+  assert.equal(a2.hp, C.MAX_HP - C.PUMPKIN.dmg, 'contact: 16');
+  assert.equal(b2.hp, C.MAX_HP - C.PUMPKIN.dmg, 'neighbour in the blast: 16');
+  assert.equal(g2.hp, C.MAX_HP);
+  assert.ok(botsUse('goblin_bombs') > 5);
+});
+
+// ---- 37. Green Goblin: Glider ----
+test('Glider: free flight on a 5 s meter (no gravity), ramming at speed does 10 once per 0.8 s per enemy, press again to hop off', () => {
+  ready('goblin_glider');
+  const m = match([{ id: 'g', loadout: ['goblin_glider'] }, { id: 'x' }]);
+  const [g, x] = m.fighters;
+  place(g, 4, 0); place(x, 24, 9.5);
+  stepEv(m, { g: { cast: { id: 'goblin_glider' } } });
+  assert.equal(g.glider, true);
+  assert.equal(A.animOf(g), 'glide');
+  run(m, 1, () => ({ g: { my: 1 }, x: {} }));
+  assert.ok(g.y > 4, 'flew up: ' + g.y.toFixed(2));
+  const y1 = g.y;
+  run(m, 0.5, () => ({ g: {}, x: {} }));
+  assert.ok(Math.abs(g.y - y1) < 1, 'hovers (no gravity): ' + (g.y - y1).toFixed(2));
+  // Ram.
+  place(x, g.x + 3, g.y); x.onGround = false;
+  const hp0 = x.hp;
+  run(m, 0.5, () => ({ g: { mx: 1 }, x: {} }));
+  assert.equal(hp0 - x.hp, C.GLIDER.ram, 'rammed once for 10');
+  // Hop off: gravity again.
+  g.cds = {};
+  stepEv(m, { g: { cast: { id: 'goblin_glider' } } });
+  assert.equal(g.glider, false);
+  // Meter runs out after 5 s.
+  run(m, 3, () => ({ g: {}, x: {} }));
+  g.cds = {}; g.meters.goblin_glider = 1;
+  stepEv(m, { g: { cast: { id: 'goblin_glider' } } });
+  run(m, 5.1, () => ({ g: { my: 1 }, x: {} }));
+  assert.equal(g.glider, false, 'meter ran out');
+  assert.ok(botsUse('goblin_glider') > 2, 'bots ride it');
+});
+
+// ---- 38. Mysterio: Illusion Fog ----
+test('Illusion Fog: a 6 s dome at the aimed spot; enemies inside cast off course, Mysterio and those outside do not', () => {
+  ready('mysterio_fog');
+  const m = match([{ id: 'my', loadout: ['mysterio_fog', 'reed_stretch'] }, { id: 'in', loadout: ['reed_stretch'] }, { id: 'out', loadout: ['reed_stretch'] }]);
+  const [my, inn, out] = m.fighters;
+  place(my, 4, 0); place(inn, 10, 0); place(out, 20, 0);
+  const o = A.castOrigin(my);
+  castAt(m, my, 'mysterio_fog', 10 - o.x, 1 - o.y);
+  assert.equal(m.fogs.length, 1);
+  assert.ok(Math.abs(m.fogs[0].x - 10) < 0.01);
+  // Inside: the aim is scrambled (seeded rng; over several casts at least one goes far off).
+  let off = 0;
+  for (let i = 0; i < 6; i++) {
+    inn.cds = {};
+    const ev = stepEv(m, { in: { cast: { id: 'reed_stretch', ax: 1, ay: 0 } } });
+    const c = ev.find((e) => e.type === 'cast' && e.id === 'in');
+    assert.ok(ev.some((e) => e.type === 'scrambled' && e.id === 'in'));
+    if (Math.abs(Math.atan2(c.ay, c.ax)) > 0.3) off++;
+  }
+  assert.ok(off >= 2, 'aim thrown off: ' + off);
+  // Outside, and Mysterio himself (even inside his own fog): straight.
+  out.cds = {};
+  let ev = stepEv(m, { out: { cast: { id: 'reed_stretch', ax: -1, ay: 0 } } });
+  assert.ok(!ev.some((e) => e.type === 'scrambled'));
+  place(my, 10.5, 0); my.cds = {};
+  ev = stepEv(m, { my: { cast: { id: 'reed_stretch', ax: 1, ay: 0 } } });
+  assert.ok(!ev.some((e) => e.type === 'scrambled'), 'his own fog does not fool him');
+  run(m, C.FOG.life, () => ({ my: {}, in: {}, out: {} }));
+  assert.equal(m.fogs.length, 0, 'gone after 6 s');
+  assert.ok(botsUse('mysterio_fog') > 2);
+});
+
 // ---- all together ----
 test('every power together: 12 bots on random loadouts across seeds — no crash, nobody leaves the room, matches finish, every power gets used', () => {
   assert.equal(A.ABILITIES.filter((a) => !a.ready).length, 0, 'all powers switched on');

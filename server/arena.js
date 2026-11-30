@@ -103,6 +103,7 @@ function packFighter(f) {
     hulk: f.hulk, blocking: f.blocking, invis: f.invis, phased: f.phased, size: f.size,
     shieldOut: f.shieldOut, stretchT: R(f.stretchT), fuel: R(f.fuel),
     chi: f.chi ? R(f.chi.t) : 0, moon: f.moon, frozenT: R(f.frozenT || 0), rootKind: f.rootKind || null,
+    snapM: R(f.snapM || 0), glider: !!f.glider, uploaded: !!f.uploaded,
     kills: f.kills, deaths: f.deaths, dmgDealt: Math.round(f.dmgDealt), isBot: f.isBot,
     cds: {}, meters: {},
   };
@@ -124,6 +125,7 @@ function packMatch(m) {
     projectiles: m.projectiles.map((p) => ({ id: p.id, kind: p.kind, x: R(p.x), y: R(p.y), vx: R(p.vx), vy: R(p.vy) })),
     portals: m.portals.map((p) => ({ id: p.id, owner: p.owner, x: R(p.x), y: R(p.y), life: R(p.life) })),
     strikes: (m.strikes || []).map((x) => ({ id: x.id, owner: x.owner, x: R(x.x), y: R(x.y), t: R(x.t) })),
+    fogs: (m.fogs || []).map((g) => ({ id: g.id, owner: g.owner, x: R(g.x), y: R(g.y), r: R(g.r), life: R(g.life) })),
     ice: (m.ice || []).map((l) => ({ id: l.id, owner: l.owner, x: R(l.x), y: R(l.y), w: R(l.w), life: R(l.life) })),
     bulb: { lit: m.bulb.lit, darkT: R(m.bulb.darkT), lockT: R(m.bulb.lockT), swing: R(m.bulb.swing) },
   };

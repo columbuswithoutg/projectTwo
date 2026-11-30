@@ -385,6 +385,13 @@ const ArenaGame = (() => {
       drax_still: { front: () => { const g = new THREE.Group(); for (const [x, y, r] of [[-0.09, 0.03, 0.5], [0.09, 0.03, -0.5], [0, -0.07, 0]]) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.022, 0.015), mat(0xa8231c)); t.position.set(x, y, 0); t.rotation.z = r; g.add(t); } return g; } },
       rocket_gun: { back: () => { const g = new THREE.Group(); const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.75, 12), mat(0x5a5f66, { metalness: 0.8, roughness: 0.35 })); barrel.rotation.z = 0.6; g.add(barrel); const box = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.14), mat(0xd86a1a, { metalness: 0.4 })); box.position.set(0.06, -0.05, 0); box.rotation.z = 0.6; g.add(box); return g; } },
       groot_roots: { head: () => { const g = new THREE.Group(); for (const [x, r] of [[-0.12, 0.5], [0.1, -0.4], [0.02, 0.05]]) { const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.025, 0.22, 6), mat(0x6b4a2b)); tw.position.set(x, 0.33, 0); tw.rotation.z = r; g.add(tw); const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), mat(0x4caf3c)); leaf.scale.set(1, 0.5, 0.7); leaf.position.set(x - Math.sin(r) * 0.11, 0.44, 0); g.add(leaf); } return g; } },
+      // step 7, batch 4
+      thanos_snap: { front: () => { const g = new THREE.Group(); g.add(disc(0.1, 0xd4a52a, { metalness: 0.8, roughness: 0.3 })); const gems = [0x9b30ff, 0x2f6bff, 0xff2a2a, 0xffd400, 0x33d16a, 0xff8a1a]; gems.forEach((c, i) => { const a = (i / 6) * Math.PI * 2; const s = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), mat(c, { emissive: c, emissiveIntensity: 0.8 })); s.position.set(Math.cos(a) * 0.06, Math.sin(a) * 0.06, 0.02); g.add(s); }); return g; } },
+      ultron_upload: { head: () => { const g = new THREE.Group(); for (const sx of [-1, 1]) { const eye = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.035, 0.03), mat(0xff2020, { emissive: 0xff0000, emissiveIntensity: 2 })); eye.position.set(sx * 0.1, 0.06, 0.29); eye.rotation.z = sx * -0.25; g.add(eye); } const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.03), mat(0xff2020, { emissive: 0xc00000 })); mouth.position.set(0, -0.1, 0.28); g.add(mouth); return g; } },
+      goblin_bombs: { front: () => { const g = new THREE.Group(); const p = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), mat(0xe8761a)); p.scale.y = 0.85; g.add(p); const st = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.012, 0.04, 6), mat(0x3a5a1a)); st.position.y = 0.06; g.add(st); return g; } },
+      goblin_glider: { head: () => { const g = new THREE.Group(); for (const sx of [-1, 1]) { const ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 6), mat(0x3a8a2a)); ear.position.set(sx * 0.2, 0.27, 0); ear.rotation.z = sx * -0.5; g.add(ear); } return g; } },
+      mysterio_fog: { head: () => { const g = new THREE.Group(); const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.38, 20, 14), new THREE.MeshStandardMaterial({ color: 0xd8f0ff, transparent: true, opacity: 0.25, roughness: 0.05, metalness: 0.3, depthWrite: false })); bowl.position.y = 0.04; g.add(bowl); return g; },
+        back: () => { const g = new THREE.Group(); const cape = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 1.2), mat(0x7a2a8a, { side: THREE.DoubleSide })); cape.position.y = -0.45; cape.rotation.x = 0.12; g.add(cape); return g; } },
       falcon_wings: { back: () => { const g = new THREE.Group(); for (const sx of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.28), mat(0x8a8f99, { metalness: 0.6, side: THREE.DoubleSide })); w.position.set(sx * 0.5, 0.05, -0.05); w.rotation.z = sx * -0.35; g.add(w); } return g; } },
     };
     function fourBadge(color) {
@@ -800,6 +807,46 @@ const ArenaGame = (() => {
             for (let i = 0; i < 4; i++) spark(e.x + (Math.random() - 0.5) * 0.7, e.y + Math.random() * 0.6, i % 2 ? 0x4caf3c : 0x6b4a2b, 0.7);
             if (e.id === localId || e.by === localId) beep(160, 0.2, 'square', 0.04, 0.7);
             break;
+          case 'snap': {
+            ring(e.x, e.y, 0xd4a52a, 0.7, 9);
+            ring(e.x, e.y, 0x9b30ff, 0.9, 6);
+            spark(e.x, e.y, 0xfff2a8, 2.2);
+            showBanner(e.id === localId ? 'You snapped' : `${(A.fighterById(match, e.id) || {}).name || 'Thanos'} snapped`, 1600);
+            beep(1600, 0.08, 'square', 0.06, 0.9);
+            setTimeout(() => beep(60, 0.9, 'sine', 0.06, 0.6), 90);
+            break;
+          }
+          case 'dusted':
+            dustBody(e.x, e.y, e.scale, e.facing);
+            if (v) v.downAt = performance.now() - 900;   // the body is gone, not lying there
+            if (e.id === localId) showBanner('I don\u2019t feel so good\u2026', 1800);
+            break;
+          case 'upload':
+            for (let i = 0; i < 6; i++) spark(e.x0 + (Math.random() - 0.5) * 0.6, e.y0 + (Math.random() - 0.5) * 1.2, 0xff3030, 0.6);
+            ring(e.x1, e.y1, 0xff3030, 0.5, 4);
+            if (e.id === localId) showBanner('Uploaded into a new body', 1500);
+            beep(400, 0.3, 'sawtooth', 0.04, 2.2);
+            break;
+          case 'pumpkinBounce':
+            beep(260, 0.05, 'triangle', 0.03);
+            break;
+          case 'pumpkinBoom':
+            ring(e.x, e.y, 0x7dff5a, 0.4, 7);
+            ring(e.x, e.y, 0xe8761a, 0.35, 5);
+            spark(e.x, e.y, 0xffd27a, 1.8);
+            beep(90, 0.3, 'sawtooth', 0.06, 0.3);
+            break;
+          case 'ram':
+            spark(e.x, e.y, 0x9cff7a, 1.2);
+            beep(140, 0.15, 'square', 0.05, 0.6);
+            break;
+          case 'fog':
+            ring(e.x, e.y, 0x9cff9c, 0.5, 3);
+            beep(200, 0.5, 'sine', 0.04, 1.6);
+            break;
+          case 'scrambled':
+            if (e.id === localId) showBanner('Illusion! Your aim is off', 900);
+            break;
           case 'clubBounce':
             spark(e.x, e.y, 0xff5050, 0.8);
             beep(1100, 0.05, 'square', 0.03, 0.7);
@@ -854,6 +901,7 @@ const ArenaGame = (() => {
             break;
           case 'toggle':
             if (e.id === localId) beep(e.on ? 420 : 260, 0.12, 'sine', 0.04, e.on ? 1.8 : 0.6);
+            if (e.ability === 'goblin_glider' && e.on) beep(180, 0.3, 'sawtooth', 0.04, 2.5);
             if (e.on && e.ability === 'hulk_rage') { const t = A.fighterById(match, e.id); if (t) ring(t.x, t.y + 1, 0x3cff3c, 0.5, 5); beep(80, 0.4, 'sawtooth', 0.06, 0.5); }
             break;
           case 'size': {
@@ -1063,7 +1111,7 @@ const ArenaGame = (() => {
         <span class="arena-ability-name">${esc(a.name)}</span>
         <span class="arena-ability-hero">${esc(a.hero)}</span>
         <span class="arena-ability-knob"></span>
-        ${localF && localF.meters[id] != null ? '<span class="arena-ability-meter"><i></i></span>' : ''}
+        ${localF && (localF.meters[id] != null || id === 'thanos_snap') ? '<span class="arena-ability-meter"><i></i></span>' : ''}
         <span class="arena-ability-cd"></span></button>`;
     }).join('');
     const abilityBtns = [...abilitiesEl.querySelectorAll('.arena-ability')];
@@ -1173,12 +1221,13 @@ const ArenaGame = (() => {
         b.style.setProperty('--cd', frac.toFixed(3));
         b.classList.toggle('is-cooling', left > 0);
         // Toggle meters (Hulk, Cap's raised shield, invisibility, phase, giant).
-        const meter = localF.meters[a.id];
+        const meter = a.id === 'thanos_snap' ? (localF.snapM || 0) : localF.meters[a.id];
         if (meter != null) b.style.setProperty('--meter', meter.toFixed(3));
         const on = (a.id === 'hulk_rage' && localF.hulk) || (a.id === 'cap_shield' && localF.blocking) ||
           (a.id === 'sue_invis' && localF.invis) || (a.id === 'vision_phase' && localF.phased) ||
           (a.id === 'antman_size' && localF.size !== 'normal') ||
-          (a.id === 'moon_switch' && localF.moon === 'knight') || (a.id === 'ironfist_chi' && !!localF.chi);
+          (a.id === 'moon_switch' && localF.moon === 'knight') || (a.id === 'ironfist_chi' && !!localF.chi) ||
+          (a.id === 'goblin_glider' && !!localF.glider) || (a.id === 'thanos_snap' && (localF.snapM || 0) >= 1);
         b.classList.toggle('is-on', !!on);
         b.classList.toggle('is-away', a.id === 'cap_shield' && localF.shieldOut);
         const cd = b.querySelector('.arena-ability-cd');
@@ -1204,7 +1253,8 @@ const ArenaGame = (() => {
           projViews.set(p.id, pv);
         }
         pv.position.set(p.rx != null ? p.rx : p.x, p.ry != null ? p.ry : p.y, 0.6);
-        if (p.kind === 'shield' || p.kind === 'club' || p.kind === 'debris') pv.rotation.z += p.kind === 'shield' ? 0.4 : p.kind === 'debris' ? 0.3 : 0.5;   // spins
+        if (p.kind === 'pumpkin') pv.rotation.z += 0.15;
+        else if (p.kind === 'shield' || p.kind === 'club' || p.kind === 'debris') pv.rotation.z += p.kind === 'shield' ? 0.4 : p.kind === 'debris' ? 0.3 : 0.5;   // spins
         else pv.rotation.z = Math.atan2(p.vy, p.vx);
         // In the dark, a non-radar viewer only sees webs close to them.
         const radar = local && A.has(local, 'dd_radar');
@@ -1244,6 +1294,12 @@ const ArenaGame = (() => {
         const c = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.7, 10), new THREE.MeshStandardMaterial({ color: 0x9a1016, roughness: 0.35 }));
         c.rotation.z = Math.PI / 2;
         g.add(c);
+      } else if (kind === 'pumpkin') {
+        const p = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 10), new THREE.MeshStandardMaterial({ color: 0xe8761a, roughness: 0.6, emissive: 0x4a1a00 }));
+        p.scale.y = 0.85;
+        const face = new THREE.Mesh(new THREE.CircleGeometry(0.12, 3), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
+        face.position.z = 0.24;
+        g.add(p, face);
       } else if (kind === 'roots') {
         // A tangle of roots trailing behind the growing tip.
         const bark = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.9 });
@@ -1390,6 +1446,79 @@ const ArenaGame = (() => {
         v.scale.set(1, 0.4 + 0.6 * melt, 0.4 + 0.6 * melt);
       });
     }
+    // Thanos' snap: the body breaks into drifting flakes of dust.
+    const dust = [];
+    const dustGeo = new THREE.PlaneGeometry(0.07, 0.07);
+    const DUST_COLORS = [0x3a2a20, 0x5a4232, 0x7a5a40, 0x2a2420, 0x8a6a4a];
+    function dustBody(x, y, scale, facing) {
+      const h = C.H * (scale || 1);
+      for (let i = 0; i < 140; i++) {
+        const mm = new THREE.MeshBasicMaterial({ color: DUST_COLORS[i % DUST_COLORS.length], transparent: true, opacity: 1, side: THREE.DoubleSide, depthWrite: false });
+        const p = new THREE.Mesh(dustGeo, mm);
+        const hy = Math.random();
+        p.position.set(x + (Math.random() - 0.5) * 0.6 * (scale || 1), y + hy * h, 0.3 + (Math.random() - 0.5) * 0.4);
+        p.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+        scene.add(p);
+        // Top first: the head goes, then down the body, blown sideways.
+        const delay = (1 - hy) * 0.6 + Math.random() * 0.25;
+        dust.push({ mesh: p, delay, life: 2.2 + Math.random() * 0.8, vx: (0.6 + Math.random()) * -(facing || 1) * 0.9, vy: 0.3 + Math.random() * 0.6, spin: (Math.random() - 0.5) * 6 });
+      }
+    }
+    function tickDust(dt) {
+      for (let i = dust.length - 1; i >= 0; i--) {
+        const d = dust[i];
+        if (d.delay > 0) { d.delay -= dt; continue; }
+        d.life -= dt;
+        d.mesh.position.x += d.vx * dt; d.mesh.position.y += d.vy * dt;
+        d.vx *= 1 + dt * 0.4; d.vy += dt * 0.25;
+        d.mesh.rotation.x += d.spin * dt; d.mesh.rotation.y += d.spin * dt * 0.7;
+        d.mesh.material.opacity = Math.max(0, Math.min(1, d.life / 1.2));
+        if (d.life <= 0) { scene.remove(d.mesh); d.mesh.material.dispose(); dust.splice(i, 1); }
+      }
+    }
+    // Mysterio's fog domes, and the fake Mysterios an enemy inside one sees.
+    const fogViews = new Map();
+    const fogMat = new THREE.MeshBasicMaterial({ color: 0x5fd06a, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+    const fogRimMat = new THREE.MeshBasicMaterial({ color: 0x9cff9c, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
+    function fakeMysterio() {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.2, 10), new THREE.MeshStandardMaterial({ color: 0x3a8a3a, roughness: 0.6, transparent: true, opacity: 0.85 }));
+      body.position.y = 0.65;
+      const cape = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 1.1), new THREE.MeshStandardMaterial({ color: 0x7a2a8a, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+      cape.position.set(0, 0.7, -0.2);
+      const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshStandardMaterial({ color: 0xd8f0ff, transparent: true, opacity: 0.4, roughness: 0.05 }));
+      bowl.position.y = 1.55;
+      const mist = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: 0x9cff9c, transparent: true, opacity: 0.6 }));
+      mist.position.y = 1.55;
+      g.add(body, cape, bowl, mist);
+      return g;
+    }
+    function updateFogs(now, local) {
+      syncMap(fogViews, match.fogs, (gq) => {
+        const g = new THREE.Group();
+        const dome = new THREE.Mesh(new THREE.CircleGeometry(gq.r, 48), fogMat);
+        const rim = new THREE.Mesh(new THREE.RingGeometry(gq.r * 0.96, gq.r, 48), fogRimMat);
+        dome.position.z = 1.0; rim.position.z = 1.01;
+        g.add(dome, rim);
+        g.userData.fakes = [fakeMysterio(), fakeMysterio(), fakeMysterio()];
+        for (const fk of g.userData.fakes) g.add(fk);
+        return g;
+      }, (v, gq) => {
+        v.position.set(gq.x, gq.y, 0);
+        const fade = Math.min(1, gq.life / 0.8);
+        v.children[0].material.opacity = 0.22 * fade + 0.05 * Math.sin(now / 300);
+        // Fakes only for an enemy standing inside it.
+        const lc = local && local.alive ? A.center(local) : null;
+        const inside = !!(lc && local.id !== gq.owner && Math.hypot(lc.x - gq.x, lc.y - gq.y) <= gq.r);
+        v.userData.fakes.forEach((fk, i) => {
+          fk.visible = inside;
+          const a = now / 900 + i * 2.1;
+          fk.position.set(Math.cos(a) * gq.r * 0.6, -gq.y + Math.max(0, gq.y - gq.r * 0.6) + Math.sin(a * 1.3) * 0.2, 0.2);
+          fk.rotation.y = Math.sin(a) * 0.6;
+        });
+      });
+    }
+    const gliderMat = new THREE.MeshStandardMaterial({ color: 0x3a7a2a, metalness: 0.5, roughness: 0.4 });
     const portalViews = new Map();
     const portalMat = new THREE.MeshBasicMaterial({ color: 0xff9b1a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
     const portalInnerMat = new THREE.MeshBasicMaterial({ color: 0x2a0a00, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
@@ -1501,6 +1630,21 @@ const ArenaGame = (() => {
         if (!v.iceBlock) { v.iceBlock = new THREE.Mesh(new THREE.BoxGeometry(0.95, C.H * 1.08, 0.9), new THREE.MeshStandardMaterial({ color: 0xcfefff, emissive: 0x3a8ab8, emissiveIntensity: 0.4, transparent: true, opacity: 0.55, roughness: 0.1 })); v.iceBlock.position.y = C.H * 0.52; v.root.add(v.iceBlock); }
         v.iceBlock.visible = true;
       } else if (v.iceBlock) v.iceBlock.visible = false;
+      // Green Goblin's glider under his feet.
+      if (show && f.glider) {
+        if (!v.glider) {
+          v.glider = new THREE.Group();
+          const deck = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.08, 0.5), gliderMat);
+          v.glider.add(deck);
+          for (const sx of [-1, 1]) { const wing = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.6, 3), gliderMat); wing.rotation.z = sx * Math.PI / 2; wing.position.set(sx * 0.7, 0.02, 0); v.glider.add(wing); }
+          const jet = new THREE.Mesh(jetGeo, jetMat); jet.rotation.z = Math.PI / 2; jet.position.set(-0.6, 0, 0); v.glider.add(jet);
+          v.glider.userData.jet = jet;
+          v.root.add(v.glider);
+        }
+        v.glider.visible = true;
+        v.glider.position.y = -0.05;
+        v.glider.userData.jet.scale.y = 0.7 + 0.4 * Math.abs(Math.sin(now / 40));
+      } else if (v.glider) v.glider.visible = false;
       // Moon Knight's white cape only in Moon Knight form (Mr. Knight is the suit).
       if (v.moonCape) v.moonCape.visible = f.moon !== 'knight';
       // Cap: the shield moves from the back to the front while raised, and is gone while thrown.
@@ -1688,6 +1832,8 @@ const ArenaGame = (() => {
       tickFlashes(dt);
       updatePortals(dt);
       updateStrikesAndIce(now);
+      updateFogs(now, local);
+      tickDust(dt);
       updateProjectiles(local);
       updateAim();
       updateAbilityBar();
@@ -1770,6 +1916,7 @@ const ArenaGame = (() => {
       match.portals = snap.portals || [];
       match.strikes = snap.strikes || [];
       match.ice = snap.ice || [];
+      match.fogs = snap.fogs || [];
       Object.assign(match.bulb, snap.bulb || {});
       match.t = snap.t;
       snaps.push({ at, pos });

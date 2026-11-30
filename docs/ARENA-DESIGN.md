@@ -149,6 +149,18 @@ Dropped as "just a projectile": Strange's bolts, Star-Lord's guns, Iron Man/Loki
   gives a lift; Groot's roots always run left or right along the floor / platform he stands on (aiming up or
   down only picks the side), stop at the platform's edge, can't be cast in the air, and a held fighter shows a
   bark-coloured cage (Luke Cage can't be held). Next: batch 4 (villains).
+- 2026-11-30 (step 7, batch 4): Thanos, Ultron, Green Goblin (two powers) and Mysterio built one at a time
+  (powers 34–38), with bots, costume pieces, effects, online fields (`snapM`, `glider`, `uploaded`, `fogs`) and
+  picture cards. Step 7 is done: 40 powers in all. Details settled while building: the gauntlet fills from
+  120 damage dealt + taken and is kept through knock-outs; the snap takes a flat 50 HP from every enemy
+  (spawn shields, raised shields, Hulk / giant toughness and phase don't help) and whoever it finishes
+  crumbles into drifting dust (head first, blown away from where they faced) instead of lying down; Ultron's
+  upload also saves him from a snap (no dust); pumpkin bombs bounce off floors, walls and platform tops
+  once, burst on contact, and burst on a 2.5 s fuse in the air; the glider is a toggle on a 5 s meter
+  (free flight, jump = up too), a ram needs speed and hits each enemy at most every 0.8 s; Mysterio's fog
+  turns enemies' aimed and quick casts up to ±80° off course (punches are not affected), only one dome per
+  Mysterio, and only enemies standing inside see the fake Mysterios. Next: step 8 (watched points unlock
+  powers, more rooms).
 
 ## Step 7 — new heroes (Q&A 2026-11-30, all decided up front)
 Built batch by batch, one power at a time: rules + its own test → switched on → costume/effects →

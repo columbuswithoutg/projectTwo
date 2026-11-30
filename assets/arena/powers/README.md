@@ -43,3 +43,8 @@ an independent reviewer). To change one, replace the file (same name) and bump
 | drax_still | Drax_-_Invisible.png | Avengers: Infinity War |
 | rocket_gun | Rocketakingaim.png | Guardians of the Galaxy |
 | groot_roots | Groot_root_generation.png | Avengers: Infinity War |
+| thanos_snap | AIW-Thanos_(Snap_His_Fingers).jpg | Avengers: Infinity War |
+| ultron_upload | Ultron_Sentries_01.jpg | Avengers: Age of Ultron |
+| goblin_bombs | Pumpkin_Bomb.png | Spider-Man: No Way Home |
+| goblin_glider | Green_Goblin_Glider_Razor_Bats.png | Spider-Man: No Way Home |
+| mysterio_fog | Mysterio_Green_Blasts.png | Spider-Man: Far From Home |

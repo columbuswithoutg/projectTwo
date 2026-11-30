@@ -81,6 +81,7 @@
       cap_shield:   { drain: 3, fill: 4, min: 0.2 },
       sue_invis:    { drain: 5, fill: 6, min: 0.3 },
       vision_phase: { drain: 3, fill: 6, min: 0.4 },
+      goblin_glider: { drain: 5, fill: 6, min: 0.3 },
       antman_size:  { drain: 6, fill: 6, min: 0.3 },   // only the giant size drains
     },
     // Flight while holding jump in the air (after the double jump, or falling).
@@ -129,7 +130,12 @@
     // ----- step 7, batch 3 (cosmic) -----
     DRAX: { still: 2 },
     ROCKET: { speed: 22, dmg: 10, blastR: 1.5, blastDmg: 8, recoil: 6, r: 0.3 },
-    ROOTS: { speed: 14, dmg: 4, hold: 1.5, r: 0.3, up: 0.4 },   // up > r: the hitbox must clear the floor
+    ROOTS: { speed: 14, dmg: 4, hold: 1.5, r: 0.3, up: 0.4 },
+    // ----- step 7, batch 4 (villains) -----
+    SNAP: { need: 120, dmg: 50 },          // damage dealt + taken to fill the meter; HP every enemy loses
+    PUMPKIN: { speed: 13, lift: 3, gravity: 22, r: 0.26, blastR: 1.9, dmg: 16, fuse: 2.5, bounce: 0.55 },
+    GLIDER: { speed: 9, accel: 40, ramSpeed: 5, ram: 10, ramKnock: 9, ramEvery: 0.8 },
+    FOG: { r: 2.6, life: 6, scramble: 1.4 },   // up > r: the hitbox must clear the floor
   };
 
   // The room. Rects are { x, y, w, h } with (x, y) the bottom-left corner.
@@ -269,6 +275,21 @@
     { id: 'groot_roots', hero: 'Groot', name: 'Root Grab', kind: 'active', cost: 3, ready: true,
       aim: 'line', range: 9, cooldown: 4,
       blurb: 'Roots race along the floor or platform you stand on, left or right the way you aim: the first enemy standing in their path takes 4 damage and is held in place for 1.5 s.' },
+    // ----- step 7, batch 4: villains -----
+    { id: 'thanos_snap', hero: 'Thanos', name: 'Snap', kind: 'active', cost: 6, ready: true,
+      aim: 'self', cooldown: 1,
+      blurb: 'The gauntlet fills as you deal and take damage (about 40 s of fighting). When it is full, snap: every enemy loses 50 HP, and anyone it finishes turns to dust.' },
+    { id: 'ultron_upload', hero: 'Ultron', name: 'Upload', kind: 'passive', cost: 3, ready: true,
+      blurb: 'Once per match, when you are knocked out you upload into a new body straight away and keep the life.' },
+    { id: 'goblin_bombs', hero: 'Green Goblin', name: 'Pumpkin Bombs', kind: 'active', cost: 3, ready: true,
+      aim: 'line', range: 9, cooldown: 3,
+      blurb: 'Lob a pumpkin bomb: it bounces once, then explodes (16 damage to everyone near it). It also goes off on anyone it touches.' },
+    { id: 'goblin_glider', hero: 'Green Goblin', name: 'Glider', kind: 'active', cost: 4, ready: true,
+      aim: 'self', cooldown: 0.5, toggle: true,
+      blurb: 'Ride the glider while the meter lasts (5 s): fly freely in any direction, and ramming someone at speed does 10 damage. Press again to hop off.' },
+    { id: 'mysterio_fog', hero: 'Mysterio', name: 'Illusion Fog', kind: 'active', cost: 4, ready: true,
+      aim: 'point', range: 9, cooldown: 8,
+      blurb: 'A dome of green fog at a spot for 6 s. Enemies inside see fake Mysterios, and their aimed powers fly off in the wrong direction.' },
   ];
   const ABILITY_BY_ID = Object.fromEntries(ABILITIES.map((a) => [a.id, a]));
 
@@ -424,6 +445,9 @@
       chi: null,             // { t } while Iron Fist charges
       frozenT: 0,            // frozen solid (Iceman)
       stillT: 0, draxInvis: false,   // Drax: time standing still; invisible because of it
+      snapM: 0,              // Thanos: gauntlet charge 0..1 (kept through knock-outs)
+      uploaded: false,       // Ultron: the one upload is used
+      glider: false, ramT: {},   // Green Goblin riding; id → match time of the last ram
       moon: has({ loadout: p.loadout || [] }, 'moon_switch') ? 'moon' : null,   // 'moon' | 'knight'
       bot: null,
     };
@@ -455,6 +479,7 @@
       portals: [],           // { id, owner, x, y, life, pair }
       strikes: [],           // Storm's lightning: { id, owner, x, y, t }
       ice: [],               // Iceman's ledges (one-way platforms): { id, owner, x, y, w, life }
+      fogs: [],              // Mysterio's domes: { id, owner, x, y, r, life }
       bulb: { lit: true, darkT: 0, lockT: 0, swing: 0 },
       projectiles: [],
       nextId: 1,
@@ -635,6 +660,8 @@
     target.beam = null;
     target.grapple = null;
     if (target.chi) { target.chi = null; target.cds.ironfist_chi = Math.max(target.cds.ironfist_chi || 0, C.CHI.cancelCd); m.events.push({ type: 'chiLost', id: target.id }); }
+    if (has(target, 'thanos_snap')) target.snapM = Math.min(1, target.snapM + d / C.SNAP.need);
+    if (attacker && has(attacker, 'thanos_snap')) attacker.snapM = Math.min(1, attacker.snapM + d / C.SNAP.need);
     if (has(target, 'panther_dash')) target.kinetic = Math.min(C.DASH.kineticMax, target.kinetic + d * C.DASH.kineticShare);
     if (attacker) {
       target.lastHitBy = attacker.id;
@@ -649,10 +676,26 @@
   function clearStatuses(f) {
     f.hulk = false; f.blocking = false; f.invis = false; f.phased = false;
     f.size = 'normal'; f.beam = null; f.hex = null; f.dash = null; f.grapple = null; f.chi = null;
-    f.flingT = 0; f.rootT = 0; f.hitstun = 0; f.kinetic = 0; f.frozenT = 0; f.stillT = 0; f.draxInvis = false;
+    f.flingT = 0; f.rootT = 0; f.hitstun = 0; f.kinetic = 0; f.frozenT = 0; f.stillT = 0; f.draxInvis = false; f.glider = false;
   }
 
   function knockOut(m, f) {
+    if (!f.isDecoy && !f.uploaded && has(f, 'ultron_upload') && ABILITY_BY_ID.ultron_upload.ready) {
+      // A new body right away; the life is kept (the knock-out still counts for whoever did it).
+      f.uploaded = true;
+      f.deaths += 1;
+      let by = null;
+      if (f.lastHitBy && m.t - f.lastHitT <= C.KILL_CREDIT) {
+        const k = fighterById(m, f.lastHitBy);
+        if (k && k !== f && !k.isDecoy) { k.kills += 1; by = k.id; }
+      }
+      const x0 = f.x, y0 = f.y + hOf(f) / 2;
+      m.events.push({ type: 'ko', id: f.id, by, out: false, upload: true, x: x0, y: y0 });
+      clearStatuses(f);
+      respawn(m, f);
+      m.events.push({ type: 'upload', id: f.id, x0, y0, x1: f.x, y1: f.y + C.H / 2 });
+      return;
+    }
     f.hp = 0;
     f.alive = false;
     f.stocks -= 1;
@@ -802,10 +845,16 @@
     }
 
     // --- gravity, flight, glide, fast fall, wall slide ---
-    f.vy -= C.GRAVITY * dt;
+    if (f.glider) {
+      // Free flight on the glider (no gravity); jump also means up.
+      const gy = jumpHeld && my <= 0.5 ? 1 : my;
+      const acc = C.GLIDER.accel * dt * (stunned ? 0.1 : 1);
+      f.vx = approach(f.vx, stunned ? f.vx : mx * C.GLIDER.speed, acc);
+      f.vy = approach(f.vy, stunned ? f.vy : gy * C.GLIDER.speed, acc);
+    } else f.vy -= C.GRAVITY * dt;
     const fs = flyStats(f);
     f.flying = false;
-    if (fs) {
+    if (fs && !f.glider) {
       if (f.onGround) f.fuel = Math.min(fs.fuel, f.fuel + (fs.fuel / C.FLY.refill) * dt);
       else if (jumpHeld && !jumpedNow && !stunned && !rooted && f.fuel > 0 && (f.airJumps === 0 || f.vy < 0)) {
         f.vy = Math.min(fs.maxUp, f.vy + fs.accel * dt);
@@ -835,6 +884,7 @@
     }
     if (!f.isDecoy) checkPortals(m, f);
     clampInRoom(f);   // safety net: nothing ever ends a tick outside the room
+    if (f.glider && Math.hypot(f.vx, f.vy) >= C.GLIDER.ramSpeed) ramGlider(m, f);
 
     // --- powers (aimed casts) ---
     if (f.chi) {
@@ -883,6 +933,20 @@
     if (has(f, 'drax_still') && !f.isDecoy) stepDrax(m, f, mx, jumpHeld, dt);
   }
 
+  // Green Goblin's glider: running into an enemy at speed hurts (once per 0.8 s each).
+  function ramGlider(m, f) {
+    const fb = box(f);
+    for (const t of targets(m)) {
+      if (t === f || t.owner === f.id || !t.alive) continue;
+      if ((f.ramT[t.id] || -99) > m.t - C.GLIDER.ramEvery) continue;
+      if (!rectsOverlap(fb, box(t))) continue;
+      f.ramT[t.id] = m.t;
+      const sp = Math.hypot(f.vx, f.vy) || 1;
+      const r = damage(m, t, f, C.GLIDER.ram, (f.vx / sp) * C.GLIDER.ramKnock, Math.max((f.vy / sp) * C.GLIDER.ramKnock, 4), 0.3, { srcX: f.x, vx: f.vx });
+      if (r) { f.shield = 0; f.invis = false; m.events.push({ type: 'ram', id: f.id, x: t.x, y: t.y + hOf(t) * 0.5 }); }
+    }
+  }
+
   // Drax: still long enough → invisible; moving, jumping or attacking shows him.
   function stepDrax(m, f, mx, jumpHeld, dt) {
     if (f.draxInvis && !f.invis) { f.draxInvis = false; f.stillT = 0; }   // an attack ended it
@@ -901,12 +965,15 @@
   }
 
   // ---------- toggles & meters ----------
+  function toggleOn(f, id) {
+    return (id === 'hulk_rage' && f.hulk) || (id === 'cap_shield' && f.blocking) ||
+      (id === 'sue_invis' && f.invis) || (id === 'vision_phase' && f.phased) ||
+      (id === 'goblin_glider' && f.glider);
+  }
   function tickMeters(m, f, dt) {
     for (const id in f.meters) {
       const spec = C.METER[id];
-      const on = (id === 'hulk_rage' && f.hulk) || (id === 'cap_shield' && f.blocking) ||
-        (id === 'sue_invis' && f.invis) || (id === 'vision_phase' && f.phased) ||
-        (id === 'antman_size' && f.size === 'giant');
+      const on = toggleOn(f, id) || (id === 'antman_size' && f.size === 'giant');
       if (on) {
         f.meters[id] = Math.max(0, f.meters[id] - dt / spec.drain);
         if (f.meters[id] <= 0) setToggle(m, f, id, false);
@@ -915,9 +982,9 @@
   }
 
   function setToggle(m, f, id, on) {
-    const was = (id === 'hulk_rage' && f.hulk) || (id === 'cap_shield' && f.blocking) ||
-      (id === 'sue_invis' && f.invis) || (id === 'vision_phase' && f.phased);
+    const was = toggleOn(f, id);
     if (id === 'hulk_rage') f.hulk = on;
+    else if (id === 'goblin_glider') { f.glider = on; if (on) { f.onGround = false; f.vy = Math.max(f.vy, 2); } }
     else if (id === 'cap_shield') f.blocking = on;
     else if (id === 'sue_invis') f.invis = on;
     else if (id === 'vision_phase') {
@@ -1026,7 +1093,12 @@
       dir = len > 1e-6 ? { x: c.ax / len, y: c.ay / len } : { x: f.facing, y: 0 };
       dist = a.aim === 'point' ? Math.min(a.range, len > 1e-6 ? len : a.range) : a.range;
     }
-    const ux = dir.x, uy = dir.y;
+    let ux = dir.x, uy = dir.y;
+    if (inEnemyFog(m, f)) {
+      const ang = Math.atan2(uy, ux) + (m.rng() - 0.5) * 2 * C.FOG.scramble;
+      ux = Math.cos(ang); uy = Math.sin(ang);
+      m.events.push({ type: 'scrambled', id: f.id });
+    }
     if (Math.abs(ux) > 0.15) f.facing = ux > 0 ? 1 : -1;
     const o = castOrigin(f);
     let ok = true;
@@ -1102,6 +1174,16 @@
         if (uy < -0.3 && !f.onGround) f.vy = Math.max(f.vy, 0) - uy * C.ROCKET.recoil;   // shoot down in the air = a boost
         f.momentumT = Math.max(f.momentumT, 0.15);
         break;
+      case 'goblin_bombs':
+        newProjectile(m, f, 'pumpkin', o, ux * C.PUMPKIN.speed, uy * C.PUMPKIN.speed + C.PUMPKIN.lift, { life: C.PUMPKIN.fuse, r: C.PUMPKIN.r, bounces: 1, gravity: C.PUMPKIN.gravity });
+        break;
+      case 'mysterio_fog': {
+        const sp = clampPoint(o.x + ux * dist, o.y + uy * dist, 0.5);
+        m.fogs = m.fogs.filter((g) => g.owner !== f.id);   // one dome at a time
+        m.fogs.push({ id: m.nextId++, owner: f.id, x: sp.x, y: sp.y, r: C.FOG.r, life: C.FOG.life });
+        m.events.push({ type: 'fog', id: f.id, x: sp.x, y: sp.y, r: C.FOG.r });
+        break;
+      }
       case 'groot_roots': {
         if (!f.onGround) { ok = false; break; }
         const dir = Math.abs(ux) > 0.05 ? Math.sign(ux) : f.facing;
@@ -1129,8 +1211,7 @@
   function castSelf(m, f, a) {
     const id = a.id;
     if (a.toggle || id === 'cap_shield') {
-      const on = (id === 'hulk_rage' && f.hulk) || (id === 'cap_shield' && f.blocking) ||
-        (id === 'sue_invis' && f.invis) || (id === 'vision_phase' && f.phased);
+      const on = toggleOn(f, id);
       if (!on) {
         if (id === 'cap_shield' && f.shieldOut) return false;
         if ((f.meters[id] || 0) < C.METER[id].min) { m.events.push({ type: 'fizzle', id: f.id, ability: id }); return false; }
@@ -1145,6 +1226,10 @@
     if (id === 'loki_decoys') {
       for (let k = 0; k < C.DECOY.count; k++) spawnDecoy(m, f, k);
       f.invis = false;
+    } else if (id === 'thanos_snap') {
+      if (f.snapM < 1) { m.events.push({ type: 'fizzle', id: f.id, ability: id }); return false; }
+      f.snapM = 0;
+      snap(m, f);
     } else if (id === 'moon_switch') {
       f.moon = f.moon === 'knight' ? 'moon' : 'knight';
       if (f.moon === 'moon') f.airJumps = Math.min(f.airJumps, 1);
@@ -1161,6 +1246,32 @@
     f.cds[id] = a.cooldown;
     m.events.push({ type: 'cast', id: f.id, ability: id, ax: f.facing, ay: 0 });
     return true;
+  }
+
+  // Thanos: every enemy loses 50 HP (no shield, block or toughness stops it);
+  // anyone it finishes turns to dust.
+  function snap(m, f) {
+    m.events.push({ type: 'snap', id: f.id, x: f.x, y: f.y + hOf(f) * 0.7 });
+    for (const t of targets(m)) {
+      if (t === f || t.owner === f.id || !t.alive) continue;
+      if (t.isDecoy) { popDecoy(m, t, f); continue; }
+      const d = Math.min(t.hp, C.SNAP.dmg);
+      t.hp -= C.SNAP.dmg;
+      t.lastHitBy = f.id; t.lastHitT = m.t;
+      f.dmgDealt += d;
+      m.events.push({ type: 'hit', id: t.id, by: f.id, dmg: d, x: t.x, y: t.y + hOf(t) * 0.6, snap: true });
+      if (t.hp <= 0) {
+        const x = t.x, y = t.y, sc = scaleOf(t), facing = t.facing;
+        knockOut(m, t);
+        if (!t.alive) m.events.push({ type: 'dusted', id: t.id, by: f.id, x, y, scale: sc, facing });
+      }
+    }
+  }
+  // Is f standing in a fog dome someone else made?
+  function inEnemyFog(m, f) {
+    if (!m.fogs || !m.fogs.length) return false;
+    const c = center(f);
+    return m.fogs.some((g) => g.owner !== f.id && Math.hypot(c.x - g.x, c.y - g.y) <= g.r);
   }
 
   // Is there floor or a platform top at (x, y)?
@@ -1617,6 +1728,10 @@
       case 'shield': return res(C.SHIELD.dmg, Math.sign(vx) * 5, 3, 0.3);
       case 'club': return res(C.CLUB.dmg, Math.sign(vx) * 3.5, 2.5, 0.2);
       case 'debris': return res(C.DEBRIS.dmg, Math.sign(vx) * 3, 2, 0.15);
+      case 'pumpkin':
+        blast(m, owner, p.x, p.y, C.PUMPKIN.blastR, C.PUMPKIN.dmg);   // goes off on contact (the target is in the blast)
+        m.events.push({ type: 'pumpkinBoom', x: p.x, y: p.y, r: C.PUMPKIN.blastR });
+        return true;
       case 'blaster': {
         const r = res(C.ROCKET.dmg, Math.sign(vx) * 4, 2.5, 0.2);
         if (r === true) blast(m, owner, p.x, p.y, C.ROCKET.blastR, C.ROCKET.blastDmg, t.id);
@@ -1642,6 +1757,12 @@
       const owner = fighterById(m, p.owner);
       p.life -= dt;
       if (p.homing && !p.reflected) steerToward(p, m, owner, dt);
+      if (p.gravity) p.vy -= p.gravity * dt;
+      if (p.kind === 'pumpkin' && p.life <= 0) {
+        blast(m, owner, p.x, p.y, C.PUMPKIN.blastR, C.PUMPKIN.dmg);
+        m.events.push({ type: 'pumpkinBoom', x: p.x, y: p.y, r: C.PUMPKIN.blastR });
+        continue;
+      }
       // Cap's shield: home to its owner once it's on its way back.
       if (p.kind === 'shield' && p.returning) {
         if (!owner || !owner.alive) { if (owner) owner.shieldOut = false; continue; }
@@ -1659,11 +1780,32 @@
       let ny = p.y + p.vy * dt;
       let done = p.life <= 0;
       if (done && p.kind === 'shield') { p.returning = true; keep.push(p); continue; }
+      if (!done && p.kind === 'pumpkin' && p.vy < 0) {
+        const top = thins().find((t) => nx >= t.x && nx <= t.x + t.w && p.y - p.r >= t.y - 1e-6 && ny - p.r < t.y);
+        if (top) {
+          if (p.bounces > 0) { p.bounces -= 1; p.vy = -p.vy * C.PUMPKIN.bounce; p.vx *= 0.8; ny = top.y + p.r; m.events.push({ type: 'pumpkinBounce', x: nx, y: ny }); }
+          else { p.x = nx; p.y = top.y + p.r; blast(m, owner, p.x, p.y, C.PUMPKIN.blastR, C.PUMPKIN.dmg); m.events.push({ type: 'pumpkinBoom', x: p.x, y: p.y, r: C.PUMPKIN.blastR }); continue; }
+        }
+      }
       if (!done && p.kind === 'roots' && !surfaceAt(nx, p.surfY)) { done = true; m.events.push({ type: 'projWall', kind: p.kind, x: p.x, y: p.y }); }
       // Walls, floor and ceiling (thin platforms don't stop shots).
       const pr = { x: nx - p.r, y: ny - p.r, w: p.r * 2, h: p.r * 2 };
       if (!done) for (const r of ROOM.solids) {
         if (!rectsOverlap(pr, r)) continue;
+        if (p.kind === 'pumpkin') {
+          if (p.bounces > 0) {
+            p.bounces -= 1;
+            const fromX = p.x + p.r <= r.x || p.x - p.r >= r.x + r.w;
+            if (fromX) { p.vx = -p.vx * C.PUMPKIN.bounce; } else { p.vy = -p.vy * C.PUMPKIN.bounce; p.vx *= 0.8; }
+            nx = p.x; ny = p.y;
+            m.events.push({ type: 'pumpkinBounce', x: p.x, y: p.y });
+          } else {
+            done = true;
+            blast(m, owner, p.x, p.y, C.PUMPKIN.blastR, C.PUMPKIN.dmg);
+            m.events.push({ type: 'pumpkinBoom', x: p.x, y: p.y, r: C.PUMPKIN.blastR });
+          }
+          break;
+        }
         if ((p.kind === 'shield' || p.kind === 'club') && p.bounces > 0) {
           p.bounces -= 1;
           if (p.kind === 'club') p.hit = [];   // the ricochet can hit the same fighter again
@@ -1723,6 +1865,7 @@
     if (f.beam) return 'beam';
     if (f.chi) return 'charge';
     if (f.frozenT > 0) return 'frozen';
+    if (f.glider) return 'glide';
     if (f.hitstun > 0) return 'hurt';
     if (f.punchT >= 0) return f.punchUp ? 'uppunch' : 'punch';
     if (f.wall !== 0) return 'wallslide';
@@ -1741,6 +1884,7 @@
     m.t += d;
     if (!m.ice) m.ice = [];
     if (!m.strikes) m.strikes = [];
+    if (!m.fogs) m.fogs = [];
     curThins = m.ice.length ? ROOM.thins.concat(m.ice) : ROOM.thins;
 
     // Bulb timers.
@@ -1800,6 +1944,11 @@
       }
       m.strikes = m.strikes.filter((s) => s.t > 0);
     }
+    // Fog domes fade.
+    if (m.fogs.length) {
+      for (const g of m.fogs) g.life -= d;
+      m.fogs = m.fogs.filter((g) => g.life > 0);
+    }
     // Ice ledges melt.
     if (m.ice.length) {
       for (const l of m.ice) l.life -= d;
@@ -1844,7 +1993,7 @@
 
   // Powers a bot fires at an enemy in range (the rest have their own rules below).
   const BOT_ATTACKS = ['spidey_web', 'thor_mjolnir', 'cm_beam', 'wanda_hex', 'ironman_suit', 'panther_dash',
-    'cap_shield', 'hawkeye_arrow', 'torch_flame', 'reed_stretch', 'widow_bite', 'falcon_wings', 'dd_club', 'cyclops_optic', 'magneto_metal', 'jean_tk', 'iceman_ice', 'rocket_gun'];
+    'cap_shield', 'hawkeye_arrow', 'torch_flame', 'reed_stretch', 'widow_bite', 'falcon_wings', 'dd_club', 'cyclops_optic', 'magneto_metal', 'jean_tk', 'iceman_ice', 'rocket_gun', 'goblin_bombs'];
 
   function botPower(m, f, sk, bs, dt, out) {
     if (bs.goalBulb) return;
@@ -1917,6 +2066,18 @@
         if (tg && tg.d > 2) { out.cast = { id, alt: true }; return; }
         const dx = bs.goalX - f.x, dy = bs.goalY - f.y;
         if (!tg && Math.hypot(dx, dy) > 7 && m.rng() < 0.3) { out.cast = { id, ax: dx, ay: dy + 1 }; return; }
+      } else if (id === 'thanos_snap') {
+        // Snap when full, sooner if it would finish someone.
+        if (f.snapM >= 1 && (near(30) || m.rng() < 0.1)) {
+          const kills = targets(m).some((t) => t !== f && t.owner !== f.id && t.alive && !t.isDecoy && t.hp <= C.SNAP.dmg);
+          if (kills || m.rng() < 0.3) { out.cast = { id }; return; }
+        }
+      } else if (id === 'goblin_glider') {
+        const far = Math.hypot(bs.goalX - f.x, bs.goalY - f.y) > 5;
+        if (!f.glider && far && f.meters.goblin_glider > 0.6) { out.cast = { id }; return; }
+      } else if (id === 'mysterio_fog') {
+        const tg = near(a.range);
+        if (tg) { out.cast = { id, ax: tg.dx, ay: tg.dy }; return; }
       } else if (id === 'groot_roots') {
         const tg = near(a.range);
         if (tg && f.onGround && tg.t.onGround && Math.abs(tg.t.y - f.y) < 0.05) { out.cast = { id, ax: Math.sign(tg.dx) || f.facing, ay: 0 }; return; }
@@ -1983,7 +2144,7 @@
 
     const dx = bs.goalX - f.x;
     const dy = bs.goalY - f.y;
-    if (f.phased) {
+    if (f.phased || f.glider) {
       out.mx = Math.abs(dx) > 0.5 ? Math.sign(dx) : 0;
       out.my = Math.abs(dy) > 0.5 ? Math.sign(dy) : 0;
       botPower(m, f, sk, bs, dt, out);
