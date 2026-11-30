@@ -1,0 +1,638 @@
+/************************************************
+ * Arena powers (js/arena-logic.js), one test block per power, in the order
+ * they were switched on (docs/ARENA-DESIGN.md step 4). Each block also
+ * checks the power is `ready` (offered on the loadout screen).
+ * Run: npm test  (node --test)
+ ************************************************/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const A = require('../js/arena-logic.js');
+
+const { C, ROOM } = A;
+
+function match(players, extra) {
+  return A.createMatch({ seed: 7, players, ...(extra || {}) });
+}
+function run(m, secs, inputsFn) {
+  const n = Math.round(secs / C.DT);
+  for (let i = 0; i < n && !m.ended; i++) A.step(m, inputsFn ? inputsFn(i) : {}, C.DT);
+}
+function stepEv(m, inputs) { return A.step(m, inputs || {}, C.DT); }
+function place(f, x, y) { f.x = x; f.y = y; f.vx = 0; f.vy = 0; f.onGround = y === 0; f.shield = 0; }
+function castAt(m, f, id, ax, ay) { return stepEv(m, { [f.id]: { cast: { id, ax, ay } } }); }
+function ready(id) { assert.equal(A.ABILITY_BY_ID[id].ready, true, id + ' is switched on'); assert.equal(A.checkLoadout([id]).ok, true); }
+
+// A short bot brawl with these loadouts must run without throwing, keep
+// everyone inside the room, and the bots must actually use the power.
+function botsUse(id, extraLoadout, secs) {
+  const players = Array.from({ length: 6 }, (_, i) => ({ id: 'b' + i, isBot: true, loadout: [id].concat(extraLoadout || []) }));
+  const m = A.createMatch({ seed: 9, players, stocks: 3 });
+  let casts = 0;
+  for (let i = 0; i < (secs || 60) * 60 && !m.ended; i++) {
+    for (const e of A.step(m, {}, C.DT)) if ((e.type === 'cast' || (e.type === 'toggle' && e.on)) && e.ability === id) casts++;
+    for (const f of A.targets(m)) {
+      if (!f.alive) continue;
+      assert.ok(f.x >= -1e-6 && f.x <= ROOM.w + 1e-6 && f.y >= -1e-6 && f.y + A.hOf(f) <= ROOM.h + 1e-6, `${id}: ${f.id} left the room at (${f.x.toFixed(2)}, ${f.y.toFixed(2)})`);
+      assert.ok(Number.isFinite(f.x) && Number.isFinite(f.y) && Number.isFinite(f.hp), `${id}: ${f.id} has a bad number`);
+    }
+  }
+  return casts;
+}
+
+// ---- 1. Wolverine: Healing Factor ----
+test('Wolverine Healing Factor: heals 3 HP/s up to full; others do not heal', () => {
+  ready('wolvie_heal');
+  const m = match([{ id: 'w', loadout: ['wolvie_heal'] }, { id: 'n' }]);
+  const [w, n] = m.fighters;
+  place(w, 4, 0); place(n, 20, 0);
+  w.hp = 50; n.hp = 50;
+  run(m, 2);
+  assert.ok(Math.abs(w.hp - 56) < 0.2, 'healed ~6 in 2 s: ' + w.hp);
+  assert.equal(n.hp, 50);
+  w.hp = 99.5;
+  run(m, 1);
+  assert.equal(w.hp, C.MAX_HP, 'capped at full');
+  botsUse('wolvie_heal', [], 20);
+});
+
+// ---- 2. Mr. Fantastic: Stretch Punch ----
+test('Stretch Punch: hits the first enemy along the aim within 4.5 m (any direction), not beyond', () => {
+  ready('reed_stretch');
+  const m = match([{ id: 'r', loadout: ['reed_stretch'] }, { id: 'a' }, { id: 'b' }]);
+  const [r, a, b] = m.fighters;
+  place(r, 10, 0); place(a, 13.5, 0); place(b, 14.2, 0);
+  castAt(m, r, 'reed_stretch', 1, -0.15);
+  assert.equal(a.hp, C.MAX_HP - C.STRETCH.dmg, 'first in line hit');
+  assert.equal(b.hp, C.MAX_HP, 'only the first');
+  assert.ok(a.vx > 3, 'knocked away');
+  // Upward, to someone on the low platform above.
+  const m2 = match([{ id: 'r', loadout: ['reed_stretch'] }, { id: 'up' }]);
+  place(m2.fighters[0], 4, 0); place(m2.fighters[1], 4.3, 3);
+  castAt(m2, m2.fighters[0], 'reed_stretch', 0.05, 1);
+  assert.ok(m2.fighters[1].hp < C.MAX_HP, 'reaches up through the platform');
+  // Out of reach.
+  const m3 = match([{ id: 'r', loadout: ['reed_stretch'] }, { id: 'far' }]);
+  place(m3.fighters[0], 4, 0); place(m3.fighters[1], 9.5, 0);
+  castAt(m3, m3.fighters[0], 'reed_stretch', 1, 0);
+  assert.equal(m3.fighters[1].hp, C.MAX_HP);
+  assert.ok(botsUse('reed_stretch') > 5, 'bots stretch-punch');
+});
+
+// ---- 3. Black Widow: Widow's Bite ----
+test("Widow's Bite: a dart that does 5 and stuns 0.6 s (no moving, punching or casting)", () => {
+  ready('widow_bite');
+  const m = match([{ id: 'w', loadout: ['widow_bite'] }, { id: 't', loadout: ['reed_stretch'] }]);
+  const [w, t] = m.fighters;
+  place(w, 5, 0); place(t, 11, 0);
+  castAt(m, w, 'widow_bite', 1, 0);
+  let hit = false;
+  for (let i = 0; i < 30 && !hit; i++) { stepEv(m); hit = t.hp < C.MAX_HP; }
+  assert.ok(hit);
+  assert.equal(t.hp, C.MAX_HP - C.BITE.dmg);
+  assert.ok(t.hitstun > 0.4, 'stunned');
+  const x0 = t.x;
+  const ev = stepEv(m, { t: { mx: -1, punch: true, cast: { id: 'reed_stretch', ax: -1, ay: 0 } } });
+  assert.ok(!ev.some((e) => e.type === 'punch' || e.type === 'cast'), 'no actions while stunned');
+  run(m, 0.3, () => ({ t: { mx: -1 } }));
+  assert.ok(Math.abs(t.x - x0) < 0.6, 'barely moves while stunned');
+  assert.ok(botsUse('widow_bite') > 5);
+});
+
+// ---- 4. Black Widow: Grapple Line ----
+test('Grapple Line: reels you to a platform underside or wall; misses into open air fizzle', () => {
+  ready('widow_grapple');
+  const m = match([{ id: 'w', loadout: ['widow_grapple'] }, { id: 'x' }]);
+  const [w, x] = m.fighters;
+  place(w, 13, 0); place(x, 24, 0);
+  castAt(m, w, 'widow_grapple', 0, 1);        // straight up: the top-middle platform (y 6.5)
+  assert.ok(w.grapple, 'line attached');
+  run(m, 1.2);
+  assert.ok(w.y > 3.5, 'reeled up: ' + w.y.toFixed(2));
+  assert.equal(w.grapple, null, 'arrived and let go');
+  // Sideways at the wall.
+  const m2 = match([{ id: 'w', loadout: ['widow_grapple'] }, { id: 'x' }]);
+  place(m2.fighters[0], 20, 0); place(m2.fighters[1], 2, 0);
+  castAt(m2, m2.fighters[0], 'widow_grapple', 1, 0.15);
+  run(m2, 1);
+  assert.ok(m2.fighters[0].x > 23, 'pulled to the right wall');
+  // Nothing within range: fizzles, short cooldown only.
+  const m3 = match([{ id: 'w', loadout: ['widow_grapple'] }, { id: 'x' }]);
+  place(m3.fighters[0], 13, 0); place(m3.fighters[1], 2, 0);
+  const ev = castAt(m3, m3.fighters[0], 'widow_grapple', 1, 0);
+  assert.ok(ev.some((e) => e.type === 'fizzle'));
+  assert.equal(m3.fighters[0].grapple, null);
+  assert.ok(m3.fighters[0].cds.widow_grapple <= 0.3);
+  assert.ok(botsUse('widow_grapple') > 0, 'bots grapple up');
+});
+
+// ---- 5. Star-Lord: Rocket Boots ----
+test('Rocket Boots: a burst along the aim that gives the double jump back', () => {
+  ready('starlord_boots');
+  const m = match([{ id: 's', loadout: ['starlord_boots'] }, { id: 'x' }]);
+  const [s, x] = m.fighters;
+  place(s, 6, 0); place(x, 24, 0);
+  castAt(m, s, 'starlord_boots', 1, 1);
+  assert.ok(s.vx > 9 && s.vy > 9, 'launched up-right');
+  run(m, 0.25);
+  assert.ok(s.x > 8 && s.y > 1.3, 'travelled: ' + s.x.toFixed(1) + ',' + s.y.toFixed(1));
+  // After using the double jump, boots refill it.
+  s.airJumps = 0;
+  s.cds.starlord_boots = 0;
+  castAt(m, s, 'starlord_boots', 0, 1);
+  assert.equal(s.airJumps, 1);
+  // Aiming down drops through the platform you stand on.
+  const m2 = match([{ id: 's', loadout: ['starlord_boots'] }, { id: 'x' }]);
+  place(m2.fighters[0], 4, 3); m2.fighters[0].onGround = true; place(m2.fighters[1], 24, 0);
+  castAt(m2, m2.fighters[0], 'starlord_boots', 0, -1);
+  run(m2, 0.6);
+  assert.equal(m2.fighters[0].y, 0, 'down through the low platform to the floor');
+  assert.ok(botsUse('starlord_boots') > 0, 'bots boost');
+});
+
+// ---- 6. Iron Man: Suit (repulsor + flight) ----
+test('Iron Man Suit: repulsor blast hits for 8; holding jump in the air flies until the fuel runs out, refills on the ground', () => {
+  ready('ironman_suit');
+  const m = match([{ id: 'i', loadout: ['ironman_suit'] }, { id: 't' }]);
+  const [im, t] = m.fighters;
+  place(im, 5, 0); place(t, 12, 0);
+  castAt(m, im, 'ironman_suit', 1, 0);
+  run(m, 0.5);
+  assert.equal(t.hp, C.MAX_HP - C.REPULSOR.dmg);
+  // Flight: jump, double jump, then keep holding jump.
+  const m2 = match([{ id: 'i', loadout: ['ironman_suit'] }, { id: 'p' }]);
+  const f = m2.fighters[0];
+  place(f, 13, 0); place(m2.fighters[1], 24, 0);
+  const fuel0 = f.fuel;
+  assert.equal(fuel0, C.FLY.ironman_suit.fuel);
+  run(m2, 3.0, (i) => ({ i: { jump: i < 3 || (i > 6 && i < 9) || i > 12 } }));
+  assert.ok(f.y > 9, 'flew high: ' + f.y.toFixed(2));
+  assert.ok(f.fuel < 0.3, 'fuel spent: ' + f.fuel.toFixed(2));
+  run(m2, 6);
+  assert.ok(f.onGround);
+  assert.ok(f.fuel > fuel0 - 0.01, 'refilled on the ground');
+  // A plain fighter can't fly.
+  const m3 = match([{ id: 'n' }, { id: 'p' }]);
+  place(m3.fighters[0], 13, 0);
+  run(m3, 2, (i) => ({ n: { jump: i < 3 || (i > 6 && i < 9) || i > 12 } }));
+  assert.ok(m3.fighters[0].y < 0.5, 'no flight without a flying power');
+  assert.ok(botsUse('ironman_suit') > 5);
+});
+
+// ---- 7. Human Torch: Flame On ----
+test('Flame On: a fireball hits for 8 and bursts for 4 on anyone close; it bursts on walls too; long flight', () => {
+  ready('torch_flame');
+  const m = match([{ id: 'h', loadout: ['torch_flame'] }, { id: 't' }, { id: 'n' }, { id: 'far' }]);
+  const [h, t, n, far] = m.fighters;
+  place(h, 4, 0); place(t, 10, 0); place(n, 10.9, 0); place(far, 20, 0);
+  castAt(m, h, 'torch_flame', 1, 0);
+  run(m, 0.6);
+  assert.equal(t.hp, C.MAX_HP - C.FIREBALL.dmg, 'direct hit');
+  assert.equal(n.hp, C.MAX_HP - C.FIREBALL.blastDmg, 'caught in the burst');
+  assert.equal(far.hp, C.MAX_HP, 'too far for the burst');
+  assert.equal(h.hp, C.MAX_HP, 'the thrower is never burnt by their own burst');
+  // Wall burst: someone hugging the right wall.
+  const m2 = match([{ id: 'h', loadout: ['torch_flame'] }, { id: 'w' }]);
+  place(m2.fighters[0], 18, 0); place(m2.fighters[1], 25.5, 3); m2.fighters[1].onGround = true;
+  castAt(m2, m2.fighters[0], 'torch_flame', 1, 0.05);
+  run(m2, 1);
+  assert.ok(m2.fighters[1].hp <= C.MAX_HP - C.FIREBALL.blastDmg, 'wall burst reached them');
+  assert.equal(A.flyStats(h).fuel, C.FLY.torch_flame.fuel);
+  assert.ok(botsUse('torch_flame') > 5);
+});
+
+// ---- 8. Hawkeye: Homing Arrow ----
+test('Homing Arrow: curves onto a target the straight shot would miss; ignores invisible targets', () => {
+  ready('hawkeye_arrow');
+  const m = match([{ id: 'h', loadout: ['hawkeye_arrow'] }, { id: 't' }]);
+  const [h, t] = m.fighters;
+  place(h, 4, 0); place(t, 13, 2.2);   // held in mid-air each tick below
+  // Aim level: a straight shot would pass under the target's feet.
+  castAt(m, h, 'hawkeye_arrow', 1, -0.05);
+  let hit = false;
+  for (let i = 0; i < 60 && !hit; i++) { t.y = 2.2; t.vy = 0; stepEv(m); hit = t.hp < C.MAX_HP; }
+  assert.ok(hit, 'the arrow homed in');
+  assert.equal(t.hp, C.MAX_HP - C.ARROW.dmg);
+  // Invisible target: the same shot flies straight past.
+  const m2 = match([{ id: 'h', loadout: ['hawkeye_arrow'] }, { id: 't' }]);
+  place(m2.fighters[0], 4, 0); const t2 = m2.fighters[1]; place(t2, 13, 2.2);
+  t2.invis = true;
+  castAt(m2, m2.fighters[0], 'hawkeye_arrow', 1, -0.05);
+  for (let i = 0; i < 60; i++) { t2.y = 2.2; t2.vy = 0; t2.invis = true; stepEv(m2); }
+  assert.equal(t2.hp, C.MAX_HP, 'lost the invisible target');
+  assert.ok(botsUse('hawkeye_arrow') > 5);
+});
+
+// ---- 9. Falcon: Wings + Redwing ----
+test('Falcon: Redwing chases a target; holding jump while falling glides slowly; a short flight', () => {
+  ready('falcon_wings');
+  const m = match([{ id: 'f', loadout: ['falcon_wings'] }, { id: 't' }]);
+  const [fa, t] = m.fighters;
+  place(fa, 4, 0); place(t, 10, 0);
+  castAt(m, fa, 'falcon_wings', 0.6, 0.8);    // aimed high: Redwing turns down onto the target
+  let hit = false;
+  for (let i = 0; i < 120 && !hit; i++) { stepEv(m); hit = t.hp < C.MAX_HP; }
+  assert.ok(hit, 'Redwing found the target');
+  assert.equal(t.hp, C.MAX_HP - C.REDWING.dmg);
+  // Glide: drop from the high platform holding jump → slow fall.
+  const m2 = match([{ id: 'f', loadout: ['falcon_wings'] }, { id: 'n' }]);
+  const g = m2.fighters[0], n = m2.fighters[1];
+  place(g, 5, 9.5); place(n, 21, 9.5); g.onGround = true; n.onGround = true;
+  g.fuel = 0; // no flight, glide only
+  run(m2, 0.1, () => ({ f: { my: -1, jump: true }, n: { my: -1, jump: true } }));
+  run(m2, 1.0, () => ({ f: { jump: true } }));
+  assert.ok(g.vy >= -C.FLY.falcon_wings.glide - 1e-6, 'gliding: ' + g.vy.toFixed(2));
+  assert.ok(g.y > n.y + 2, 'falls slower than a plain fighter: ' + g.y.toFixed(1) + ' vs ' + n.y.toFixed(1));
+  assert.ok(botsUse('falcon_wings') > 5);
+});
+
+// ---- 10. Thor: Mjolnir ----
+test('Mjolnir: lightning hits the first enemy in line (14 + stun) and chains to up to 2 more within 4 m', () => {
+  ready('thor_mjolnir');
+  const m = match([{ id: 'th', loadout: ['thor_mjolnir'] }, { id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'far' }]);
+  const [th, a, b, c, d, far] = m.fighters;
+  place(th, 4, 0); place(a, 9, 0); place(b, 11.5, 0); place(c, 14, 0); place(d, 16.5, 0); place(far, 24, 0);
+  const ev = castAt(m, th, 'thor_mjolnir', 1, 0);
+  const bolt = ev.find((e) => e.type === 'lightning');
+  assert.ok(bolt && bolt.pts.length === 4, 'origin + 3 targets');
+  assert.equal(a.hp, C.MAX_HP - C.THOR.dmg);
+  assert.ok(a.hitstun > 0.3, 'stunned');
+  assert.equal(b.hp, C.MAX_HP - C.THOR.chainDmg);
+  assert.equal(c.hp, C.MAX_HP - C.THOR.chainDmg);
+  assert.equal(d.hp, C.MAX_HP, 'only 2 chains');
+  assert.equal(far.hp, C.MAX_HP);
+  // A miss still shows a bolt to the wall and uses the cooldown.
+  const m2 = match([{ id: 'th', loadout: ['thor_mjolnir'] }, { id: 'x' }]);
+  place(m2.fighters[0], 4, 0); place(m2.fighters[1], 20, 0);
+  const ev2 = castAt(m2, m2.fighters[0], 'thor_mjolnir', 0, 1);
+  assert.ok(ev2.some((e) => e.type === 'lightning'));
+  assert.equal(m2.fighters[0].cds.thor_mjolnir, ABILITY('thor_mjolnir').cooldown);
+  assert.equal(A.flyStats(th).fuel, C.FLY.thor_mjolnir.fuel, 'Thor can fly briefly');
+  assert.ok(botsUse('thor_mjolnir') > 3);
+});
+function ABILITY(id) { return A.ABILITY_BY_ID[id]; }
+
+// ---- 11. Captain Marvel: Photon Beam ----
+test('Photon Beam: 1 s beam pierces everyone in line (5 per 0.2 s tick); caster stands still and cannot punch', () => {
+  ready('cm_beam');
+  const m = match([{ id: 'cm', loadout: ['cm_beam'] }, { id: 'a' }, { id: 'b' }, { id: 'off' }]);
+  const [cm, a, b, off] = m.fighters;
+  place(cm, 3, 0); place(a, 8, 0); place(b, 14, 0); place(off, 14, 6.5);
+  castAt(m, cm, 'cm_beam', 1, 0);
+  const x0 = cm.x;
+  let punched = false, moved = 0;
+  for (let i = 0; i < 70; i++) {
+    a.x = 8; b.x = 14; a.vx = b.vx = 0; a.hitstun = b.hitstun = 0;   // hold them in the beam
+    const firing = !!cm.beam;
+    const ev = A.step(m, { cm: { mx: 1, punch: i % 2 === 0 } }, C.DT);
+    if (firing && cm.beam) { punched = ev.some((e) => e.type === 'punch') || punched; moved = Math.max(moved, Math.abs(cm.x - x0)); }
+  }
+  const ticks = Math.round(C.BEAM.time / C.BEAM.tick);
+  assert.equal(a.hp, C.MAX_HP - ticks * C.BEAM.dmg, 'a: ' + a.hp);
+  assert.equal(b.hp, C.MAX_HP - ticks * C.BEAM.dmg, 'pierced to b');
+  assert.equal(off.hp, C.MAX_HP, 'not in line');
+  assert.ok(moved < 0.05, 'stood still while firing: ' + moved);
+  assert.equal(cm.beam, null, 'beam over');
+  assert.ok(!punched, 'no punching mid-beam');
+  assert.ok(botsUse('cm_beam') > 3);
+});
+
+// ---- 12. Scarlet Witch: Hex Grab ----
+test('Hex Grab: 12 on grab, the target is lifted (helpless), then flung along the aim; +10 for slamming a wall', () => {
+  ready('wanda_hex');
+  const m = match([{ id: 'w', loadout: ['wanda_hex'] }, { id: 't', loadout: ['reed_stretch'] }]);
+  const [w, t] = m.fighters;
+  place(w, 15, 0); place(t, 20, 0);
+  castAt(m, w, 'wanda_hex', 1, 0);
+  assert.equal(t.hp, C.MAX_HP - C.HEX.dmg);
+  assert.ok(t.hex, 'held');
+  const y0 = t.y;
+  const ev = A.step(m, { t: { mx: -1, jump: true, punch: true, cast: { id: 'reed_stretch', ax: -1, ay: 0 } } }, C.DT);
+  assert.ok(!ev.some((e) => e.id === 't' && (e.type === 'punch' || e.type === 'cast' || e.type === 'jump')), 'helpless while hexed');
+  run(m, C.HEX.lift);
+  assert.ok(t.y > y0 + 1, 'lifted');
+  assert.equal(t.hex, null);
+  let slam = false;
+  for (let i = 0; i < 60 && !slam; i++) slam = stepEv(m).some((e) => e.type === 'slam');
+  assert.ok(slam, 'flung into the right wall');
+  assert.equal(t.hp, C.MAX_HP - C.HEX.dmg - C.HEX.slam);
+  assert.equal(w.kills, 0);
+  // Misses fly to the wall without hurting anyone.
+  const m2 = match([{ id: 'w', loadout: ['wanda_hex'] }, { id: 'x' }]);
+  place(m2.fighters[0], 5, 0); place(m2.fighters[1], 5, 9.5);
+  castAt(m2, m2.fighters[0], 'wanda_hex', 1, 0);
+  assert.equal(m2.fighters[1].hp, C.MAX_HP);
+  assert.ok(botsUse('wanda_hex') > 3);
+});
+
+// ---- 13. Black Panther: Kinetic Dash ----
+test('Kinetic Dash: dashes through every enemy in the way for 12 + stored damage (a quarter of what you took, up to 16)', () => {
+  ready('panther_dash');
+  const m = match([{ id: 'p', loadout: ['panther_dash'] }, { id: 'a' }, { id: 'b' }, { id: 'hit' }]);
+  const [p, a, b, hitter] = m.fighters;
+  place(p, 5, 0); place(a, 7.5, 0); place(b, 9.5, 0); place(hitter, 24, 0);
+  // Take a punch first (12) → a quarter of it is stored.
+  A.step(m, {}, C.DT);
+  p.shield = 0;
+  place(a, 4.2, 0); a.facing = 1;
+  run(m, 0.3, (i) => ({ a: { punch: i === 0 } }));
+  assert.equal(p.kinetic, C.PUNCH.dmg * C.DASH.kineticShare);
+  place(p, 5, 0); place(a, 7.5, 0); place(b, 9.5, 0); p.hitstun = 0; p.cds = {};
+  const hp0 = p.hp;
+  castAt(m, p, 'panther_dash', 1, 0);
+  run(m, 0.35);
+  const expect = C.DASH.dmg + C.PUNCH.dmg * C.DASH.kineticShare;
+  assert.equal(a.hp, C.MAX_HP - expect, 'a');
+  assert.equal(b.hp, C.MAX_HP - expect, 'b, dashed through both');
+  assert.equal(p.kinetic, 0, 'store spent');
+  assert.ok(p.x > 10, 'travelled ~6 m: ' + p.x.toFixed(1));
+  assert.equal(p.hp, hp0);
+  assert.ok(botsUse('panther_dash') > 3);
+});
+
+// ---- 14. Captain America: Shield ----
+test('Cap Shield: aimed throw hits, bounces off walls and comes back; a quick tap raises it — blocks the front and reflects shots; half speed; meter', () => {
+  ready('cap_shield');
+  // Throw: hits on the way out, returns to Cap's hand.
+  const m = match([{ id: 'cap', loadout: ['cap_shield'] }, { id: 't' }]);
+  const [cap, t] = m.fighters;
+  place(cap, 10, 0); place(t, 16, 0);
+  castAt(m, cap, 'cap_shield', 1, 0);
+  assert.ok(cap.shieldOut);
+  let caught = false, bounced = false;
+  for (let i = 0; i < 240 && !caught; i++) {
+    t.x = 16; t.vx = 0;
+    for (const e of stepEv(m)) { if (e.type === 'shieldCatch') caught = true; if (e.type === 'shieldBounce') bounced = true; }
+  }
+  assert.equal(t.hp, C.MAX_HP - C.SHIELD.dmg, 'hit once on the way out');
+  assert.ok(bounced, 'bounced off the wall');
+  assert.ok(caught && !cap.shieldOut, 'came back to Cap');
+  // Block: front punches and shots do nothing; shots come back as Cap's.
+  const m2 = match([{ id: 'cap', loadout: ['cap_shield'] }, { id: 'im', loadout: ['ironman_suit'] }, { id: 'back' }]);
+  const [c2, im, back] = m2.fighters;
+  place(c2, 12, 0); c2.facing = 1; place(im, 18, 0); place(back, 11.2, 0); back.facing = 1;
+  A.step(m2, { cap: { cast: { id: 'cap_shield', alt: true } } }, C.DT);
+  assert.ok(c2.blocking, 'raised');
+  A.step(m2, { im: { cast: { id: 'ironman_suit', ax: -1, ay: 0 } } }, C.DT);
+  let reflected = false;
+  for (let i = 0; i < 30; i++) reflected = stepEv(m2, { cap: { mx: 0 } }).some((e) => e.type === 'reflect') || reflected;
+  assert.ok(reflected, 'repulsor bounced back');
+  assert.equal(c2.hp, C.MAX_HP, 'blocked');
+  assert.ok(im.hp < C.MAX_HP, 'Iron Man got his own shot back');
+  // From behind it doesn't help.
+  run(m2, 0.3, (i) => ({ back: { punch: i === 0 }, cap: {} }));
+  assert.ok(c2.hp < C.MAX_HP, 'hit from behind');
+  // Half speed, and the meter runs out.
+  c2.hitstun = 0; c2.vx = 0;
+  if (!c2.blocking) A.step(m2, { cap: { cast: { id: 'cap_shield', alt: true } } }, C.DT);
+  run(m2, 0.5, () => ({ cap: { mx: 1 } }));
+  assert.ok(Math.abs(c2.vx) <= C.RUN * C.SHIELD.blockSpeed + 1e-6, 'half speed');
+  run(m2, C.METER.cap_shield.drain + 0.5, () => ({ cap: {} }));
+  assert.equal(c2.blocking, false, 'meter ran out');
+  // Can't raise while the shield is thrown.
+  const m3 = match([{ id: 'cap', loadout: ['cap_shield'] }, { id: 'x' }]);
+  place(m3.fighters[0], 5, 0); place(m3.fighters[1], 24, 0);
+  castAt(m3, m3.fighters[0], 'cap_shield', 1, 0);
+  m3.fighters[0].cds.cap_shield = 0;
+  A.step(m3, { cap: { cast: { id: 'cap_shield', alt: true } } }, C.DT);
+  assert.equal(m3.fighters[0].blocking, false);
+  assert.ok(botsUse('cap_shield') > 3);
+});
+
+// ---- 15. Hulk: Rage ----
+test('Hulk Rage: bigger, faster, punches for 21, takes 60% less damage, barely knocked back; meter; needs 30% to start; press again to calm', () => {
+  ready('hulk_rage');
+  const m = match([{ id: 'h', loadout: ['hulk_rage'] }, { id: 't' }]);
+  const [h, t] = m.fighters;
+  place(h, 10, 0); place(t, 11.3, 0); h.facing = 1;
+  A.step(m, { h: { cast: { id: 'hulk_rage' } } }, C.DT);
+  assert.ok(h.hulk);
+  assert.ok(A.hOf(h) > C.H * 1.3, 'bigger');
+  run(m, 0.3, (i) => ({ h: { punch: i === 0 } }));
+  assert.equal(t.hp, C.MAX_HP - C.PUNCH.dmg * C.HULK.punchMul, 'smash');
+  assert.ok(Math.abs(t.vx) > C.PUNCH.knockX * 1.3 || t.x > 13, 'huge knockback');
+  // Taking a punch while Hulk.
+  place(t, 11.4, 0); t.facing = -1; t.hitstun = 0; h.x = 10; h.vx = 0;
+  run(m, 0.3, (i) => ({ t: { punch: i === 0 } }));
+  assert.ok(Math.abs(h.hp - (C.MAX_HP - C.PUNCH.dmg * C.HULK.takeMul)) < 1e-6, 'takes 40%: ' + h.hp);
+  assert.ok(Math.abs(h.vx) < 2, 'barely knocked back');
+  // Faster.
+  h.hitstun = 0;
+  run(m, 0.6, () => ({ h: { mx: -1 } }));
+  assert.ok(Math.abs(h.vx - (-C.RUN * C.HULK.speed)) < 1e-6, 'runs 15% faster');
+  // Calm down by pressing again; can't restart below 30%.
+  h.cds = {};
+  A.step(m, { h: { cast: { id: 'hulk_rage' } } }, C.DT);
+  assert.equal(h.hulk, false);
+  h.meters.hulk_rage = 0.2; h.cds = {};
+  A.step(m, { h: { cast: { id: 'hulk_rage' } } }, C.DT);
+  assert.equal(h.hulk, false, 'needs 30%');
+  // The meter runs out after ~8 s.
+  h.meters.hulk_rage = 1; h.cds = {};
+  A.step(m, { h: { cast: { id: 'hulk_rage' } } }, C.DT);
+  run(m, C.METER.hulk_rage.drain + 0.3, () => ({}));
+  assert.equal(h.hulk, false, 'changed back when empty');
+  assert.ok(botsUse('hulk_rage') > 2);
+});
+
+// ---- 16. Invisible Woman: Invisibility ----
+test('Invisibility: unseen beyond 1.2 m (radar still sees), bots lose you, attacking ends it, meter', () => {
+  ready('sue_invis');
+  const m = match([{ id: 's', loadout: ['sue_invis'] }, { id: 'bot', isBot: true }, { id: 'dd', loadout: ['dd_radar'] }]);
+  const [s, bot, dd] = m.fighters;
+  place(s, 8, 0); place(bot, 14, 0); place(dd, 20, 0);
+  A.step(m, { s: { cast: { id: 'sue_invis' } } }, C.DT);
+  assert.ok(s.invis);
+  assert.equal(A.canSee(m, bot, s), false, 'bot cannot see her');
+  assert.equal(A.canSee(m, dd, s), true, 'radar still senses her');
+  place(bot, 8.8, 0);
+  assert.equal(A.canSee(m, bot, s), true, 'seen up close');
+  place(bot, 14, 0);
+  // Bots don't chase what they can't see.
+  bot.bot = null;
+  for (let i = 0; i < 30; i++) A.step(m, { s: {}, dd: {} }, C.DT);
+  assert.notEqual(bot.bot.targetId, 's');
+  // Attacking ends it.
+  run(m, 0.2, (i) => ({ s: { punch: i === 0 } }));
+  assert.equal(s.invis, false, 'punching revealed her');
+  // Meter runs out after ~5 s.
+  s.cds = {};
+  A.step(m, { s: { cast: { id: 'sue_invis' } } }, C.DT);
+  assert.ok(s.invis);
+  run(m, C.METER.sue_invis.drain + 0.3, () => ({ s: {}, dd: {} }));
+  assert.equal(s.invis, false, 'meter emptied');
+  assert.ok(botsUse('sue_invis', [], 90) > 0);
+});
+
+// ---- 17. Vision: Phase ----
+test('Phase: float freely (up through platforms), immune to everything, cannot attack; stays in the room; meter', () => {
+  ready('vision_phase');
+  const m = match([{ id: 'v', loadout: ['vision_phase', 'reed_stretch'] }, { id: 'e', loadout: ['ironman_suit'] }]);
+  const [v, e] = m.fighters;
+  place(v, 10, 0); place(e, 11, 0); e.facing = -1;
+  A.step(m, { v: { cast: { id: 'vision_phase' } } }, C.DT);
+  assert.ok(v.phased);
+  run(m, 0.3, (i) => ({ e: { punch: i === 0 } }));
+  assert.equal(v.hp, C.MAX_HP, 'punch passes through');
+  A.step(m, { e: { cast: { id: 'ironman_suit', ax: -1, ay: 0.1 } } }, C.DT);
+  run(m, 0.3, () => ({}));
+  assert.equal(v.hp, C.MAX_HP, 'shots pass through');
+  // Can't attack while phased.
+  const ev = A.step(m, { v: { punch: true, cast: { id: 'reed_stretch', ax: 1, ay: 0 } } }, C.DT);
+  assert.ok(!ev.some((x) => x.id === 'v' && (x.type === 'punch' || x.type === 'cast')));
+  // Float up through the low platform and on up; never out of the room.
+  run(m, 2.4, () => ({ v: { my: 1, mx: -1 } }));
+  assert.ok(v.y > 5, 'floated up: ' + v.y.toFixed(1));
+  assert.ok(v.x >= A.hwOf(v) - 1e-6 && v.y + A.hOf(v) <= ROOM.h + 1e-6, 'inside the room');
+  // Meter ends it (3 s); then gravity again.
+  run(m, 1.0, () => ({}));
+  assert.equal(v.phased, false, 'meter emptied');
+  run(m, 2, () => ({}));
+  assert.ok(v.onGround, 'landed after phasing');
+  assert.ok(botsUse('vision_phase', [], 90) > 0);
+});
+
+// ---- 18. Ant-Man: Size Shift ----
+test('Size Shift: normal → tiny (half size, faster, weaker punch) → giant (half damage taken, ground stomp, 6 s meter) → normal', () => {
+  ready('antman_size');
+  const m = match([{ id: 'a', loadout: ['antman_size'] }, { id: 't' }, { id: 'u' }]);
+  const [a, t, u] = m.fighters;
+  place(a, 10, 0); place(t, 11.3, 0); place(u, 24, 0); a.facing = 1;
+  A.step(m, { a: { cast: { id: 'antman_size' } } }, C.DT);
+  assert.equal(a.size, 'tiny');
+  assert.ok(Math.abs(A.hOf(a) - C.H * C.ANT.tiny) < 1e-9);
+  run(m, 0.6, () => ({ a: { mx: 1 } }));
+  assert.ok(Math.abs(a.vx - C.RUN * C.ANT.tinySpeed) < 1e-6, 'faster');
+  place(a, 10, 0); place(t, 10.8, 0); a.facing = 1; a.punchCd = 0;
+  run(m, 0.3, (i) => ({ a: { punch: i === 0 } }));
+  assert.ok(Math.abs(t.hp - (C.MAX_HP - C.PUNCH.dmg * C.ANT.tinyPunch)) < 1e-6, 'weaker tiny punch');
+  // Giant: stomp hits both sides, takes half damage.
+  a.cds = {};
+  A.step(m, { a: { cast: { id: 'antman_size' } } }, C.DT);
+  assert.equal(a.size, 'giant');
+  assert.ok(A.hOf(a) > C.H * 1.5);
+  place(a, 12, 0); place(t, 10.3, 0); place(u, 13.8, 0); a.punchCd = 0;
+  const tHp = t.hp, uHp = u.hp;
+  run(m, 0.3, (i) => ({ a: { punch: i === 0 } }));
+  assert.equal(t.hp, tHp - C.ANT.stompDmg, 'stomp left');
+  assert.equal(u.hp, uHp - C.ANT.stompDmg, 'stomp right');
+  place(t, 13.5, 0); t.facing = -1; t.hitstun = 0; t.punchCd = 0;
+  const aHp = a.hp;
+  run(m, 0.3, (i) => ({ t: { punch: i === 0 } }));
+  assert.ok(Math.abs(a.hp - (aHp - C.PUNCH.dmg * C.ANT.giantTake)) < 1e-6, 'takes half');
+  // Meter shrinks you back.
+  run(m, C.METER.antman_size.drain + 0.5, () => ({}));
+  assert.equal(a.size, 'normal');
+  // Growing under the ceiling never leaves you inside it.
+  const m2 = match([{ id: 'a', loadout: ['antman_size'] }, { id: 'x' }]);
+  const g = m2.fighters[0];
+  place(g, 0.4, 13); g.size = 'tiny';
+  A.step(m2, { a: { cast: { id: 'antman_size' } } }, C.DT);
+  assert.equal(g.size, 'giant');
+  assert.ok(g.y + A.hOf(g) <= ROOM.h + 1e-6 && g.x - A.hwOf(g) >= -1e-6, 'pushed back inside');
+  assert.ok(botsUse('antman_size') > 2);
+});
+
+// ---- 19. Loki: Decoys ----
+test('Decoys: two copies run off for 6 s, fool bots, pop on any hit, never count as fighters', () => {
+  ready('loki_decoys');
+  const m = match([{ id: 'l', loadout: ['loki_decoys'] }, { id: 'bot', isBot: true }, { id: 'p' }]);
+  const [l, bot, p] = m.fighters;
+  place(l, 4, 0); place(bot, 9, 0); place(p, 24, 9.5); p.onGround = true;
+  const ev = A.step(m, { l: { cast: { id: 'loki_decoys' } } }, C.DT);
+  assert.equal(ev.filter((e) => e.type === 'decoy').length, 2);
+  assert.equal(m.decoys.length, 2);
+  assert.equal(m.fighters.length, 3, 'not added to the fighters');
+  // A decoy runs toward the bot side; the bot goes for it (nearest seen).
+  run(m, 0.6, () => ({ l: {}, p: {} }));
+  const spread = m.decoys.map((d) => Math.abs(d.x - l.x));
+  assert.ok(Math.max(...spread) > 1, 'copies ran off');
+  // One punch pops a copy, without credit or HP.
+  assert.ok(m.decoys.length >= 1);
+  const d0 = m.decoys[0];
+  place(p, 12, 0); p.facing = 1; p.punchCd = 0;
+  let popped = false;
+  for (let i = 0; i < 20 && !popped; i++) {
+    d0.x = 12.9; d0.y = 0; d0.vx = d0.vy = 0; d0.onGround = true; d0.wander = 12.9;   // hold the copy still
+    popped = A.step(m, { p: { punch: i === 0 }, l: {} }, C.DT).some((e) => e.type === 'decoyPop');
+  }
+  assert.ok(popped);
+  assert.equal(p.kills, 0);
+  // The rest time out.
+  run(m, C.DECOY.life, () => ({ l: {}, p: {} }));
+  assert.equal(m.decoys.length, 0, 'gone after 6 s');
+  // Decoys die with Loki.
+  const m2 = match([{ id: 'l', loadout: ['loki_decoys'] }, { id: 'x' }]);
+  place(m2.fighters[0], 10, 0); place(m2.fighters[1], 24, 0);
+  A.step(m2, { l: { cast: { id: 'loki_decoys' } } }, C.DT);
+  m2.fighters[0].hp = 0.5;
+  m2.fighters[1].x = 11; m2.fighters[1].facing = -1;
+  run(m2, 0.4, (i) => ({ x: { punch: i === 0 }, l: {} }));
+  assert.equal(m2.fighters[0].alive, false);
+  assert.equal(m2.decoys.length, 0, 'copies vanish when Loki falls');
+  assert.ok(botsUse('loki_decoys') > 2);
+});
+
+// ---- 20. Doctor Strange: Portals ----
+test('Portals: two linked portals at aimed spots; anyone stepping in comes out the other; third replaces the oldest; 15 s', () => {
+  ready('strange_portals');
+  const m = match([{ id: 's', loadout: ['strange_portals'] }, { id: 'w' }]);
+  const [s, w] = m.fighters;
+  place(s, 6, 0); place(w, 0.5, 0);
+  const o = A.castOrigin(s);
+  A.step(m, { s: { cast: { id: 'strange_portals', ax: 3 - o.x, ay: 1 - o.y } } }, C.DT);   // near the floor at x≈3
+  s.cds = {};
+  A.step(m, { s: { cast: { id: 'strange_portals', ax: 7, ay: 6 } } }, C.DT);                // up-right, 10 m max
+  assert.equal(m.portals.length, 2);
+  const [pa, pb] = m.portals;
+  assert.ok(Math.abs(pa.x - 3) < 0.6 && pa.y < 2, 'first where aimed');
+  assert.ok(Math.hypot(pb.x - o.x, pb.y - o.y) <= 10 + 1e-6, 'within range');
+  // Walk the bystander into portal A → out of B.
+  let tp = null;
+  for (let i = 0; i < 90 && !tp; i++) tp = A.step(m, { w: { mx: 1 }, s: {} }, C.DT).find((e) => e.type === 'teleport' && e.id === 'w');
+  assert.ok(tp, 'teleported');
+  assert.ok(Math.hypot(w.x - pb.x, w.y + A.hOf(w) / 2 - pb.y) < 1.2, 'came out of B');
+  // Not bounced straight back.
+  const back = [];
+  for (let i = 0; i < 20; i++) back.push(...A.step(m, { s: {} }, C.DT).filter((e) => e.type === 'teleport'));
+  assert.equal(back.length, 0, 'immune right after');
+  // A third portal replaces the oldest.
+  s.cds = {};
+  A.step(m, { s: { cast: { id: 'strange_portals', ax: -2, ay: 3 } } }, C.DT);
+  assert.equal(m.portals.length, 2);
+  assert.ok(!m.portals.includes(pa) && m.portals.includes(pb));
+  // Portals fade after 15 s; a lone portal does nothing.
+  run(m, C.PORTAL.life + 0.2, () => ({ s: {} }));
+  assert.equal(m.portals.length, 0);
+  // Portals stay inside the room even when aimed at a wall.
+  const m2 = match([{ id: 's', loadout: ['strange_portals'] }, { id: 'x' }]);
+  place(m2.fighters[0], 24, 0); place(m2.fighters[1], 2, 0);
+  A.step(m2, { s: { cast: { id: 'strange_portals', ax: 10, ay: 0 } } }, C.DT);
+  assert.ok(m2.portals[0].x <= ROOM.w - 0.8 + 1e-6);
+  assert.ok(botsUse('strange_portals') > 2);
+});
+
+// ---- all together ----
+test('every power together: 12 bots on random loadouts across seeds — no crash, nobody leaves the room, matches finish, every power gets used', () => {
+  assert.equal(A.ABILITIES.filter((a) => !a.ready).length, 0, 'all powers switched on');
+  const used = new Set();
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const rng = A.makeRng(seed * 101);
+    const players = Array.from({ length: 12 }, (_, i) => ({ id: 'b' + i, isBot: true, botSkill: ['easy', 'normal', 'hard'][i % 3], loadout: A.randomLoadout(rng) }));
+    for (const p of players) assert.equal(A.checkLoadout(p.loadout).ok, true);
+    const m = A.createMatch({ seed, players, stocks: 2, timeLimit: 300 });
+    for (let i = 0; i < 300 * 60 && !m.ended; i++) {
+      for (const e of A.step(m, {}, C.DT)) if ((e.type === 'cast' || (e.type === 'toggle' && e.on)) && e.ability) used.add(e.ability);
+      if (i % 30 !== 0) continue;
+      for (const f of A.targets(m)) {
+        if (!f.alive) continue;
+        assert.ok(Number.isFinite(f.x) && Number.isFinite(f.y) && Number.isFinite(f.hp), `seed ${seed}: ${f.id} bad numbers`);
+        assert.ok(f.x >= -1e-6 && f.x <= ROOM.w + 1e-6 && f.y >= -1e-6 && f.y + A.hOf(f) <= ROOM.h + 1e-6, `seed ${seed}: ${f.id} out of the room (${f.x.toFixed(2)}, ${f.y.toFixed(2)})`);
+      }
+      for (const p of m.projectiles) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y), 'projectile bad numbers');
+    }
+    assert.equal(m.ended, true, `seed ${seed} finished`);
+  }
+  const actives = A.ABILITIES.filter((a) => a.kind === 'active').map((a) => a.id);
+  const unused = actives.filter((id) => !used.has(id));
+  assert.deepEqual(unused, [], 'bots used every active power');
+});
