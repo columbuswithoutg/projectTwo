@@ -139,10 +139,13 @@
     FOG: { r: 2.6, life: 6, scramble: 1.4 },   // up > r: the hitbox must clear the floor
   };
 
-  // The room. Rects are { x, y, w, h } with (x, y) the bottom-left corner.
-  // `solids` block from every side; `thins` are one-way platforms (land on
-  // top, jump up through, hold down + jump to drop through).
-  const ROOM = {
+  // The rooms. Rects are { x, y, w, h } with (x, y) the bottom-left corner.
+  // `solids` block from every side (`inner: true` = a pillar inside the room,
+  // the rest are the floor, walls and ceiling); `thins` are one-way platforms
+  // (land on top, jump up through, hold down + jump to drop through).
+  // Every rule reads the room of the match being stepped (R, set by step()).
+  const CLASSIC = {
+    id: 'classic', name: 'Classic',
     w: 26,
     h: 14,
     solids: [
@@ -166,6 +169,64 @@
     bulb: { x: 13, y: 11.3, r: 0.35 },
     THIN_T: 0.35,            // how thick thin platforms are drawn (grapple lines catch the underside)
   };
+
+  // Avengers Tower: tall and narrow, ledges stacked all the way up (flyers shine).
+  const TOWER = {
+    id: 'tower', name: 'Avengers Tower',
+    w: 16,
+    h: 21,
+    solids: [
+      { x: -1, y: -2, w: 18, h: 2 },
+      { x: -1, y: -2, w: 1, h: 24 },
+      { x: 16, y: -2, w: 1, h: 24 },
+      { x: -1, y: 21, w: 18, h: 1 },
+    ],
+    thins: [
+      { x: 1.2, y: 3.2, w: 5 },  { x: 9.8, y: 3.2, w: 5 },
+      { x: 5, y: 6.5, w: 6 },
+      { x: 1, y: 9.8, w: 4.6 },  { x: 10.4, y: 9.8, w: 4.6 },
+      { x: 5, y: 13.1, w: 6 },   // the bulb hangs over this one
+      { x: 1, y: 16.4, w: 4.6 }, { x: 10.4, y: 16.4, w: 4.6 },
+    ],
+    spawns: [
+      { x: 3, y: 0 }, { x: 13, y: 0 }, { x: 8, y: 6.5 }, { x: 3.5, y: 3.2 },
+      { x: 12.5, y: 3.2 }, { x: 3, y: 9.8 }, { x: 13, y: 9.8 }, { x: 8, y: 13.1 },
+      { x: 3, y: 16.4 }, { x: 13, y: 16.4 }, { x: 8, y: 0 }, { x: 5.5, y: 0 },
+    ],
+    bulb: { x: 8, y: 17.9, r: 0.35 },
+    THIN_T: 0.35,
+  };
+  // Sanctum: a wide, low hall with two pillars to hide behind and stand on.
+  const SANCTUM = {
+    id: 'sanctum', name: 'Sanctum',
+    w: 30,
+    h: 10,
+    solids: [
+      { x: -1, y: -2, w: 32, h: 2 },
+      { x: -1, y: -2, w: 1, h: 13 },
+      { x: 30, y: -2, w: 1, h: 13 },
+      { x: -1, y: 10, w: 32, h: 1 },
+      { x: 9, y: 0, w: 1.6, h: 3.6, inner: true },     // left pillar
+      { x: 19.4, y: 0, w: 1.6, h: 3.6, inner: true },  // right pillar
+    ],
+    thins: [
+      { x: 1.5, y: 3, w: 5.5 },  { x: 23, y: 3, w: 5.5 },
+      { x: 11.5, y: 5.5, w: 7 },   // the bulb hangs over this one
+    ],
+    spawns: [
+      { x: 3, y: 0 }, { x: 27, y: 0 }, { x: 15, y: 0 }, { x: 4, y: 3 },
+      { x: 26, y: 3 }, { x: 15, y: 5.5 }, { x: 9.8, y: 3.6 }, { x: 20.2, y: 3.6 },
+      { x: 6, y: 0 }, { x: 24, y: 0 }, { x: 12.8, y: 5.5 }, { x: 17.2, y: 5.5 },
+    ],
+    bulb: { x: 15, y: 9.1, r: 0.35 },
+    THIN_T: 0.35,
+  };
+  const ROOMS = { classic: CLASSIC, tower: TOWER, sanctum: SANCTUM };
+  const ROOM_IDS = Object.keys(ROOMS);
+  let R = CLASSIC;   // the room of the match being stepped
+  function roomOf(m) { return (m && ROOMS[m.roomId]) || CLASSIC; }
+  // The renderer calls this before using room-reading helpers on its match.
+  function useRoom(m) { R = roomOf(m); return R; }
 
   // Every planned power (docs/ARENA-DESIGN.md). Actives take one of
   // MAX_ACTIVE slots; passives don't. `ready` = built and offered.
@@ -304,7 +365,7 @@
   // The room's one-way platforms plus any ice ledges in the match being stepped
   // (set at the top of step(); every collision runs inside a step).
   let curThins = null;
-  function thins() { return curThins || ROOM.thins; }
+  function thins() { return curThins || R.thins; }
   function rectsOverlap(a, b) {
     return a.x < b.x + b.w - EPS && a.x + a.w > b.x + EPS && a.y < b.y + b.h - EPS && a.y + a.h > b.y + EPS;
   }
@@ -337,7 +398,7 @@
   // How far along a ray (unit dir) the first solid is, up to `range`.
   function wallDist(x, y, ux, uy, range) {
     let best = range;
-    for (const r of ROOM.solids) {
+    for (const r of R.solids) {
       const t = segRect(x, y, ux * range, uy * range, r);
       if (t !== null && t * range < best) best = t * range;
     }
@@ -396,7 +457,7 @@
       botSkill: p.botSkill || 'normal',
       loadout: (p.loadout || []).slice(),
       x: spawn.x, y: spawn.y, vx: 0, vy: 0,
-      facing: spawn.x < ROOM.w / 2 ? 1 : -1,
+      facing: spawn.x < R.w / 2 ? 1 : -1,
       hp: C.MAX_HP,
       stocks: 0,
       onGround: true,
@@ -463,14 +524,17 @@
     const seed = o.seed == null ? (Date.now() & 0x7fffffff) : o.seed;
     const rng = makeRng(seed);
     const stocks = clamp(Math.round(o.stocks || C.STOCKS), 1, 5);
+    const roomId = ROOMS[o.room] ? o.room : 'classic';
+    R = ROOMS[roomId];
     const fighters = (o.players || []).slice(0, 12).map((p, i) => {
-      const f = makeFighter(p, ROOM.spawns[i % ROOM.spawns.length]);
+      const f = makeFighter(p, R.spawns[i % R.spawns.length]);
       f.stocks = stocks;
       return f;
     });
     return {
       seed,
       rng,
+      roomId,
       t: 0,
       timeLimit: o.timeLimit || C.TIME_LIMIT,
       mode: o.mode || 'ffa',
@@ -558,7 +622,7 @@
     f.wallHit = 0;
     const hw = hwOf(f);
     const b = box(f);
-    for (const r of ROOM.solids) {
+    for (const r of R.solids) {
       if (!rectsOverlap(b, r)) continue;
       if (dx > 0) { f.x = r.x - hw; f.wallHit = 1; } else if (dx < 0) { f.x = r.x + r.w + hw; f.wallHit = -1; }
       if (f.vx * dx > 0) f.vx = 0;
@@ -573,7 +637,7 @@
     f.onGround = false;
     const h = hOf(f);
     const b = box(f);
-    for (const r of ROOM.solids) {
+    for (const r of R.solids) {
       if (!rectsOverlap(b, r)) continue;
       // Already inside it before moving (a side overlap): not a floor or
       // ceiling hit — the sideways pass / clampInRoom deal with that.
@@ -600,8 +664,25 @@
   // Keep a body inside the room (growing, phasing and portals can push it into a wall).
   function clampInRoom(f) {
     const hw = hwOf(f);
-    f.x = clamp(f.x, hw, ROOM.w - hw);
-    f.y = clamp(f.y, 0, ROOM.h - hOf(f));
+    f.x = clamp(f.x, hw, R.w - hw);
+    f.y = clamp(f.y, 0, R.h - hOf(f));
+    if (!f.phased) outOfPillars(f);
+  }
+  // Teleports, growing and phasing can leave a body inside a pillar: push it
+  // out the shortest way (onto the top, or to the nearer side).
+  function outOfPillars(f) {
+    for (const r of R.solids) {
+      if (!r.inner) continue;
+      const b = box(f);
+      if (!rectsOverlap(b, r)) continue;
+      const up = r.y + r.h - b.y;
+      const left = b.x + b.w - r.x;
+      const right = r.x + r.w - b.x;
+      const fitsUp = r.y + r.h + b.h <= R.h;
+      if (fitsUp && up <= Math.min(left, right) + 0.6) { f.y = r.y + r.h; f.vy = Math.max(0, f.vy); f.onGround = true; }
+      else if (left < right && b.x - left >= 0) f.x -= left + 1e-6;
+      else f.x += right + 1e-6;
+    }
   }
 
   // Is the fighter standing on a thin platform (so it can drop through)?
@@ -723,9 +804,9 @@
 
   // Spawn point furthest from the nearest living enemy.
   function pickSpawn(m, f) {
-    let best = ROOM.spawns[0];
+    let best = R.spawns[0];
     let bestD = -1;
-    for (const s of ROOM.spawns) {
+    for (const s of R.spawns) {
       let near = Infinity;
       for (const o of m.fighters) {
         if (o === f || !o.alive) continue;
@@ -901,7 +982,7 @@
       const side = mx > 0 ? 1 : -1;
       const hw = hwOf(f);
       const probe = { x: f.x - hw + side * 0.05, y: f.y + 0.2, w: hw * 2, h: hOf(f) - 0.4 };
-      for (const r of ROOM.solids) if (rectsOverlap(probe, r)) { f.wall = side; break; }
+      for (const r of R.solids) if (rectsOverlap(probe, r)) { f.wall = side; break; }
     }
     if (!f.isDecoy) checkPortals(m, f);
     clampInRoom(f);   // safety net: nothing ever ends a tick outside the room
@@ -944,7 +1025,7 @@
           else damage(m, o, f, C.PUNCH.dmg * dmgMul, f.facing * C.PUNCH.knockX * kMul, C.PUNCH.knockY * kMul, C.PUNCH.hitstun, { punch: true });
         }
         if (f.punchHit.indexOf('bulb') === -1) {
-          const b = ROOM.bulb;
+          const b = R.bulb;
           const bulbBox = { x: b.x - b.r, y: b.y - b.r, w: b.r * 2, h: b.r * 2 };
           if (rectsOverlap(pb, bulbBox)) { f.punchHit.push('bulb'); hitBulb(m, f); }
         }
@@ -1297,13 +1378,14 @@
 
   // Is there floor or a platform top at (x, y)?
   function surfaceAt(x, y) {
-    if (y <= 1e-6) return x > 0 && x < ROOM.w;
-    return thins().some((p) => Math.abs(p.y - y) < 1e-3 && x >= p.x && x <= p.x + p.w);
+    if (y <= 1e-6) return x > 0 && x < R.w && !R.solids.some((r) => r.inner && r.y <= 1e-6 && x > r.x && x < r.x + r.w);
+    return thins().some((p) => Math.abs(p.y - y) < 1e-3 && x >= p.x && x <= p.x + p.w) ||
+      R.solids.some((r) => r.inner && Math.abs(r.y + r.h - y) < 1e-3 && x >= r.x && x <= r.x + r.w);
   }
 
   // A point kept inside the room, `pad` from the walls / floor / ceiling.
   function clampPoint(x, y, pad) {
-    return { x: clamp(x, pad + 0.4, ROOM.w - pad - 0.4), y: clamp(y, pad, ROOM.h - pad - 0.2) };
+    return { x: clamp(x, pad + 0.4, R.w - pad - 0.4), y: clamp(y, pad, R.h - pad - 0.2) };
   }
 
   // Quick-tap moves (tap: 'alt') of Storm, Nightcrawler and Iceman.
@@ -1349,8 +1431,8 @@
       // A ledge just in front, up where a jump lands; replaces his last one.
       const w = C.ICE.ledgeW;
       const x0 = f.facing > 0 ? f.x + C.ICE.ledgeAhead : f.x - C.ICE.ledgeAhead - w;
-      const x = clamp(x0, 0, ROOM.w - w);
-      const y = Math.min(f.y + C.ICE.ledgeUp, ROOM.h - 3);
+      const x = clamp(x0, 0, R.w - w);
+      const y = Math.min(f.y + C.ICE.ledgeUp, R.h - 3);
       m.ice = m.ice.filter((l) => l.owner !== f.id);
       const l = { id: m.nextId++, owner: f.id, x, y, w, life: C.ICE.ledgeLife };
       m.ice.push(l);
@@ -1390,7 +1472,7 @@
       if (left <= 0.1) break;
       // Which face did it meet? Flip that component.
       const probeX = { x: x + ux * 0.05 - 0.01, y: y - 0.01, w: 0.02, h: 0.02 };
-      const inX = ROOM.solids.some((r) => rectsOverlap(probeX, r)) && !ROOM.solids.some((r) => rectsOverlap({ x: x - 0.01, y: y + uy * 0.05 - 0.01, w: 0.02, h: 0.02 }, r));
+      const inX = R.solids.some((r) => rectsOverlap(probeX, r)) && !R.solids.some((r) => rectsOverlap({ x: x - 0.01, y: y + uy * 0.05 - 0.01, w: 0.02, h: 0.02 }, r));
       if (inX) ux = -ux; else uy = -uy;
       x += ux * 0.02; y += uy * 0.02;
       if (leg === 0) m.events.push({ type: 'opticBounce', x, y });
@@ -1549,8 +1631,8 @@
   // Strange: place a portal (pairs per caster; a third replaces the oldest).
   function castPortal(m, f, o, ux, uy, dist) {
     const d = Math.min(dist, wallDist(o.x, o.y, ux, uy, dist) - 0.4);
-    const x = clamp(o.x + ux * Math.max(0, d), 0.8, ROOM.w - 0.8);
-    const y = clamp(o.y + uy * Math.max(0, d), 0.95, ROOM.h - 1.0);
+    const x = clamp(o.x + ux * Math.max(0, d), 0.8, R.w - 0.8);
+    const y = clamp(o.y + uy * Math.max(0, d), 0.95, R.h - 1.0);
     const mine = m.portals.filter((p) => p.owner === f.id);
     if (mine.length >= 2) {
       const oldest = mine[0];
@@ -1611,7 +1693,7 @@
     d.vx = d.facing * C.RUN;
     d.vy = f.onGround ? 0 : f.vy;
     d.onGround = f.onGround;
-    d.wander = clamp(f.x + d.facing * (4 + m.rng() * 6), 1, ROOM.w - 1);
+    d.wander = clamp(f.x + d.facing * (4 + m.rng() * 6), 1, R.w - 1);
     m.decoys.push(d);
     m.events.push({ type: 'decoy', id: d.id, owner: f.id, x: d.x, y: d.y });
   }
@@ -1621,7 +1703,7 @@
     m.events.push({ type: 'decoyPop', id: d.id, owner: d.owner, by: by ? by.id : null, x: d.x, y: d.y + C.H / 2 });
   }
   function decoyInput(m, d) {
-    if (Math.abs(d.wander - d.x) < 0.6) d.wander = clamp(d.x + (m.rng() < 0.5 ? -1 : 1) * (3 + m.rng() * 6), 1, ROOM.w - 1);
+    if (Math.abs(d.wander - d.x) < 0.6) d.wander = clamp(d.x + (m.rng() < 0.5 ? -1 : 1) * (3 + m.rng() * 6), 1, R.w - 1);
     return { mx: Math.sign(d.wander - d.x), jump: d.onGround && m.rng() < 0.02 };
   }
 
@@ -1642,7 +1724,7 @@
     let hitWall = best < range;
     let thin = null;
     for (const p of thins()) {
-      const r = { x: p.x, y: p.y - ROOM.THIN_T, w: p.w, h: ROOM.THIN_T };
+      const r = { x: p.x, y: p.y - R.THIN_T, w: p.w, h: R.THIN_T };
       const t = segRect(o.x, o.y, ux * range, uy * range, r);
       if (t !== null && t > 0 && t * range < best) { best = t * range; hitWall = true; thin = p; }
     }
@@ -1815,7 +1897,7 @@
       if (!done && p.kind === 'roots' && !surfaceAt(nx, p.surfY)) { done = true; m.events.push({ type: 'projWall', kind: p.kind, x: p.x, y: p.y }); }
       // Walls, floor and ceiling (thin platforms don't stop shots).
       const pr = { x: nx - p.r, y: ny - p.r, w: p.r * 2, h: p.r * 2 };
-      if (!done) for (const r of ROOM.solids) {
+      if (!done) for (const r of R.solids) {
         if (!rectsOverlap(pr, r)) continue;
         if (p.kind === 'pumpkin') {
           if (p.bounces > 0) {
@@ -1916,7 +1998,8 @@
     if (!m.ice) m.ice = [];
     if (!m.strikes) m.strikes = [];
     if (!m.fogs) m.fogs = [];
-    curThins = m.ice.length ? ROOM.thins.concat(m.ice) : ROOM.thins;
+    R = roomOf(m);
+    curThins = m.ice.length ? R.thins.concat(m.ice) : R.thins;
 
     // Bulb timers.
     const b = m.bulb;
@@ -2146,8 +2229,8 @@
       // Radar bots go for the bulb when it can be broken.
       if (has(f, 'dd_radar') && m.bulb.lit && m.bulb.lockT <= 0 && m.rng() < sk.bulbChance) {
         bs.goalBulb = true;
-        bs.goalX = ROOM.bulb.x;
-        bs.goalY = ROOM.bulb.y;
+        bs.goalX = R.bulb.x;
+        bs.goalY = R.bulb.y;
       } else {
         // Nearest enemy it can see (decoys fool it); remember where it last saw them.
         let tgt = null;
@@ -2167,7 +2250,7 @@
           bs.goalX = bs.lastSeen.x; bs.goalY = bs.lastSeen.y;
         } else {
           bs.lastSeen = null;
-          if (Math.abs(bs.wander - f.x) < 0.8) bs.wander = 1 + m.rng() * (ROOM.w - 2);
+          if (Math.abs(bs.wander - f.x) < 0.8) bs.wander = 1 + m.rng() * (R.w - 2);
           bs.goalX = bs.wander; bs.goalY = f.y;
         }
       }
@@ -2212,7 +2295,7 @@
         out.mx = Math.abs(dx) > 0.2 ? Math.sign(dx) : 0;
         if (f.onGround) out.jump = true;
         else if (f.vy < 1 && f.airJumps > 0) out.jump = true;
-        if (f.y + hOf(f) > ROOM.bulb.y - 1.6) { out.my = 1; out.punch = true; }
+        if (f.y + hOf(f) > R.bulb.y - 1.6) { out.my = 1; out.punch = true; }
       } else if (leadJump) {
         out.jump = true;
       } else if (under || (!next && dy > 1.2)) {
@@ -2225,6 +2308,16 @@
       out.jump = !f.prevJump;
     } else {
       out.mx = Math.abs(dx) > 0.7 ? Math.sign(dx) : 0;
+    }
+
+    // A pillar in the way: jump, and double-jump near the top of the arc.
+    if (out.mx && !bs.goalBulb) {
+      const hw = hwOf(f);
+      const probe = { x: out.mx > 0 ? f.x + hw : f.x - hw - 0.7, y: f.y + 0.1, w: 0.7, h: hOf(f) - 0.2 };
+      if (R.solids.some((r) => r.inner && rectsOverlap(probe, r))) {
+        if (f.onGround) out.jump = true;
+        else if (f.vy < 1 && f.airJumps > 0) out.jump = true;
+      }
     }
 
     botPower(m, f, sk, bs, dt, out);
@@ -2255,7 +2348,7 @@
   }
 
   return {
-    C, ROOM, BUDGET, MAX_ACTIVE, ABILITIES, ABILITY_BY_ID, BOT_SKILL,
+    C, ROOM: CLASSIC, ROOMS, ROOM_IDS, roomOf, useRoom, BUDGET, MAX_ACTIVE, ABILITIES, ABILITY_BY_ID, BOT_SKILL,
     makeRng, checkLoadout, randomLoadout, createMatch, step, rank, animOf,
     canSee, isDark, fighterById, has, botInput, punchBox, activesOf, autoAim, castOrigin, cast,
     targets, scaleOf, hOf, hwOf, box, center, flyStats, wallDist,

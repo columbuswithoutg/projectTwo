@@ -1293,3 +1293,56 @@ test('every power together: 12 bots on random loadouts across seeds — no crash
   const unused = actives.filter((id) => !used.has(id));
   assert.deepEqual(unused, [], 'bots used every active power');
 });
+
+// ===== step 8: rooms =====
+test('rooms: Classic / Avengers Tower / Sanctum are well formed (spawns on a surface, clear of walls, bulb inside), unknown → Classic', () => {
+  assert.deepEqual(A.ROOM_IDS, ['classic', 'tower', 'sanctum']);
+  assert.equal(A.createMatch({ seed: 1, players: [{ id: 'a' }], room: 'nope' }).roomId, 'classic');
+  for (const id of A.ROOM_IDS) {
+    const R = A.ROOMS[id];
+    assert.ok(R.spawns.length >= 12, id + ' has 12 spawns');
+    const m = A.createMatch({ seed: 1, players: R.spawns.map((_, i) => ({ id: 'p' + i })), room: id });
+    assert.equal(m.roomId, id);
+    for (const f of m.fighters) {
+      const b = A.box(f);
+      assert.ok(b.x >= 0 && b.x + b.w <= R.w && b.y >= 0 && b.y + b.h <= R.h, `${id}: ${f.id} spawns inside`);
+      assert.ok(!R.solids.some((r) => b.x < r.x + r.w - 1e-6 && b.x + b.w > r.x + 1e-6 && b.y < r.y + r.h - 1e-6 && b.y + b.h > r.y + 1e-6), `${id}: ${f.id} spawns clear of walls`);
+      const onSurface = f.y === 0 || R.thins.some((p) => Math.abs(p.y - f.y) < 1e-6 && f.x >= p.x && f.x <= p.x + p.w) || R.solids.some((r) => r.inner && Math.abs(r.y + r.h - f.y) < 1e-6);
+      assert.ok(onSurface, `${id}: ${f.id} spawns on something`);
+    }
+    assert.ok(R.bulb.x > 0 && R.bulb.x < R.w && R.bulb.y > 0 && R.bulb.y < R.h, id + ': bulb inside');
+    // A Radar Sense bot breaks the bulb in every room.
+    const mb = A.createMatch({ seed: 3, players: [{ id: 'dd', isBot: true, botSkill: 'hard', loadout: ['dd_radar'] }, { id: 'x' }], room: id });
+    place(mb.fighters[1], R.w - 1, 0);
+    let broke = false;
+    for (let i = 0; i < 40 * 60 && !broke; i++) for (const e of A.step(mb, { x: {} }, C.DT)) if (e.type === 'bulbBreak') broke = true;
+    assert.ok(broke, id + ': the radar bot reached and broke the bulb');
+  }
+});
+
+test('Sanctum pillars: solid from the side, standable on top, teleports never leave you inside one, roots run along the top', () => {
+  const R = A.ROOMS.sanctum;
+  const pillar = R.solids.find((r) => r.inner);
+  const m = A.createMatch({ seed: 1, room: 'sanctum', players: [{ id: 'a', loadout: ['nightcrawler_bamf', 'groot_roots'] }, { id: 'z' }] });
+  const [a, z] = m.fighters;
+  place(a, pillar.x - 2, 0); place(z, 28, 0);
+  run(m, 1.5, () => ({ a: { mx: 1 }, z: {} }));
+  assert.ok(a.x + A.hwOf(a) <= pillar.x + 1e-6, 'stopped by the pillar: ' + a.x.toFixed(2));
+  // Jump + double jump: lands on top.
+  run(m, 1.5, (k) => ({ a: { mx: 1, jump: k === 0 || k === 22 }, z: {} }));
+  // (keep walking on top or over; it must never be inside)
+  const b = A.box(a);
+  assert.ok(!(b.x < pillar.x + pillar.w && b.x + b.w > pillar.x && b.y < pillar.y + pillar.h && b.y + b.h > pillar.y), 'never inside');
+  // Blink straight into the pillar → pushed out.
+  place(a, 5, 0); a.cds = {};
+  const o = A.castOrigin(a);
+  castAt(m, a, 'nightcrawler_bamf', pillar.x + pillar.w / 2 - o.x, 1.5 - o.y);
+  const b2 = A.box(a);
+  assert.ok(!(b2.x < pillar.x + pillar.w - 1e-6 && b2.x + b2.w > pillar.x + 1e-6 && b2.y < pillar.y + pillar.h - 1e-6 && b2.y + b2.h > pillar.y + 1e-6), 'blink pushed out of the pillar: ' + a.x.toFixed(2) + ',' + a.y.toFixed(2));
+  // Standing on the pillar top, Groot's roots run along it and stop at its edge.
+  place(a, pillar.x + 0.4, pillar.y + pillar.h); a.onGround = true; a.cds = {};
+  castAt(m, a, 'groot_roots', 1, 0);
+  assert.equal(m.projectiles.filter((p) => p.kind === 'roots').length, 1, 'roots on the pillar top');
+  run(m, 0.3, () => ({ a: {}, z: {} }));
+  assert.equal(m.projectiles.filter((p) => p.kind === 'roots').length, 0, 'gone at the pillar edge');
+});

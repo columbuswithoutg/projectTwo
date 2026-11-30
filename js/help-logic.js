@@ -18,7 +18,7 @@
   if (root) root.HelpLogic = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this, function () {
 
-  const GUIDE_VERSION = 3;
+  const GUIDE_VERSION = 4;
 
   // card: { id, title, img (file in /assets/help/, or null), steps[], keys?: [[key, what]], note? }
   // Labels in quotes are the exact button text, so people can match them on screen.
@@ -135,6 +135,11 @@
           'On the Arena page, join a lobby from the list, type a friend’s room code, or create your own (public, or private for friends).',
           'Everyone picks powers and taps Ready; the host starts the match.',
           'Bots can fill empty seats. If you drop out, a bot plays for you until you come back.'
+        ] },
+        { id: 'points', title: 'Arena points and rooms', img: null, steps: [
+          'Every title you watch earns Arena points (titles you watched before count too).',
+          'In Build your kit, spend points to unlock powers for good. A few starter powers are free, and locked ones can still be tried in Practice.',
+          'Pick a room in Practice or when you create a lobby: Classic, the tall Avengers Tower, the Sanctum with its pillars, or Random.'
         ] },
         { id: 'bulb', title: 'The light bulb', img: null, steps: [
           'With Daredevil’s Radar Sense, punch the bulb above the top platform upward to turn the lights off.',

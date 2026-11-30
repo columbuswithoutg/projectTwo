@@ -38,8 +38,9 @@ const ArenaView = (() => {
   // server still checks online kits.
   let _shop = null;
   const SETTINGS_KEY = 'arena:setup:v1';
-  const DEFAULTS = { mode: 'ffa', bots: 3, skill: 'normal', stocks: 3, loadout: ['dd_radar'] };
-  const DEF_ONLINE = { mode: 'ffa', max: 8, stocks: 3, bots: 3, botSkill: 'normal', timeLimit: 420, private: false };
+  const DEFAULTS = { mode: 'ffa', bots: 3, skill: 'normal', stocks: 3, loadout: ['dd_radar'], room: 'classic' };
+  const DEF_ONLINE = { mode: 'ffa', max: 8, stocks: 3, bots: 3, botSkill: 'normal', timeLimit: 420, private: false, room: 'classic' };
+  const ROOM_SEG = [['classic', 'Classic'], ['tower', 'Avengers Tower'], ['sanctum', 'Sanctum'], ['random', 'Random']];
 
   function loadSettings() {
     try {
@@ -155,6 +156,7 @@ const ArenaView = (() => {
       }));
       _bg = ArenaGame.start(host, {
         players, stocks: 5, seed, timeLimit: 600, attract: true,
+        room: A.ROOM_IDS[Math.floor(rng() * A.ROOM_IDS.length)],   // the backdrop shows off every room
         onEnd: () => { stopBackdrop(); setTimeout(startBackdrop, 300); },
       });
     };
@@ -315,6 +317,7 @@ const ArenaView = (() => {
 
   function settingsFields(st, readOnly) {
     return `
+      <div class="arena-field"><span>Room</span>${seg('room', st.room || 'classic', ROOM_SEG, readOnly)}</div>
       <div class="arena-field"><span>Who can see it</span>${seg('private', st.private, [[false, 'Public'], [true, 'Private']], readOnly)}</div>
       <div class="arena-field"><span>Mode</span>${seg('mode', st.mode, [['ffa', 'Free-for-all'], ['1v1', '1 vs 1']], readOnly)}</div>
       <div class="arena-field" data-hide-1v1 ${st.mode === '1v1' ? 'hidden' : ''}><span>Max players</span>${seg('max', st.max, [[2, '2'], [4, '4'], [6, '6'], [8, '8'], [12, '12']], readOnly)}</div>
@@ -339,6 +342,7 @@ const ArenaView = (() => {
     const s = loadSettings();
     openSheet(`
       <div class="arena-box-head"><h2>Practice vs bots</h2><button type="button" class="arena-ghost arena-small" data-act="close">Close</button></div>
+      <div class="arena-field"><span>Room</span>${seg('room', s.room || 'classic', ROOM_SEG)}</div>
       <div class="arena-field"><span>Mode</span>${seg('mode', s.mode, [['ffa', 'Free-for-all'], ['1v1', '1 vs 1']])}</div>
       <div class="arena-field" data-hide-1v1 ${s.mode === '1v1' ? 'hidden' : ''}><span>Bots</span>${seg('bots', s.bots, [[1, '1'], [3, '3'], [5, '5'], [7, '7'], [11, '11']])}</div>
       <div class="arena-field"><span>Bot skill</span>${seg('skill', s.skill, [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']])}</div>
@@ -364,6 +368,8 @@ const ArenaView = (() => {
         <p><b>Powers:</b> hold 1–4 and point with the mouse (an arrow shows the range), then let go. A quick tap aims at the nearest enemy; right-click cancels. Some powers do something else on a quick tap (Cap raises his shield, Storm’s gust, Nightcrawler jumps behind someone, Iceman’s ice ramp). Iron Fist charges while you hold and punches when you let go. Press powers (Hulk, Invisibility, Phase, Decoys, Size Shift, Moon Knight, Glider, Thanos’ Snap) work as soon as you press. Flying powers: hold jump in the air.</p>
         <p><b>Phone:</b> stick to move (down + Jump drops, up + Punch punches upward). Press a power button and drag to aim, let go to use it; drag back to the middle to cancel; a quick tap aims for you.</p>
         <p><b>The bulb:</b> with Radar Sense, up-punch the bulb over the top platform to black out the room. It comes back after ${A.C.BULB_DARK} s and can’t be broken again for ${A.C.BULB_LOCK} s.</p>
+        <p><b>Rooms:</b> Classic; the Avengers Tower (tall, ledges all the way up — good for flyers); the Sanctum (a wide, low hall with two pillars to hide behind and stand on). Pick one in Practice or when you create a lobby, or Random.</p>
+        <p><b>Arena points:</b> every title you watch earns ${(_shop && _shop.pointsPerTitle) || 10} points. Spend them in Build your kit to unlock powers for good; locked powers can still be tried in Practice.</p>
         <p><b>Lobbies:</b> public ones show for everyone; private ones only for friends of the players in them. Anyone can join any lobby with its room code.</p>
       </div>`, () => {});
   }
@@ -492,8 +498,9 @@ const ArenaView = (() => {
     for (let i = 0; i < nBots; i++) {
       players.push({ id: 'bot' + i, name: 'CPU ' + (i + 1), isBot: true, botSkill: s.skill, look: randomLook(rng), loadout: A.randomLoadout(rng) });
     }
+    const room = s.room === 'random' || !A.ROOMS[s.room] ? (s.room === 'random' ? A.ROOM_IDS[Math.floor(rng() * A.ROOM_IDS.length)] : 'classic') : s.room;
     launch({
-      players, stocks: s.stocks, seed, localId: 'me',
+      players, stocks: s.stocks, seed, localId: 'me', room,
       onQuit: () => backToMenus('home'),
       onAgain: () => { stopGame(); startPractice(loadSettings()); },
     });
@@ -699,7 +706,7 @@ const ArenaView = (() => {
       look: p.look || (p.isBot ? randomLook(window.ArenaLogic.makeRng(p.botLook || 1)) : Playground3D.defaultCharacter()),
     }));
     launch({
-      players, stocks: info.stocks, seed: info.seed, timeLimit: info.timeLimit, localId: myId,
+      players, stocks: info.stocks, seed: info.seed, timeLimit: info.timeLimit, localId: myId, room: info.room,
       online: { socket: _sock },
       onQuit: () => leaveLobby(),
       onAgain: () => { /* the server brings everyone back to the lobby */ },

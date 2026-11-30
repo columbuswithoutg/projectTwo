@@ -277,3 +277,21 @@ test('room codes join any lobby; private lobbies are listed only for friends of 
   assert.equal(g.last('arena:lobby').settings.private, true);
   assert.ok(gl.lobby.code);
 });
+
+test('rooms: the host picks Classic / Avengers Tower / Sanctum / Random; the match and the start message carry the room', () => {
+  const w = fakeWorld();
+  const host = w.connect('u1', 'Ana');
+  const { lobby } = host.call('arena:create', { settings: { bots: 1, max: 4, room: 'tower' } });
+  assert.equal(lobby.settings.room, 'tower');
+  assert.equal(w.arena.cleanSettings({ room: 'moon' }).room, 'classic', 'unknown → Classic');
+  assert.equal(host.call('arena:settings', { settings: { room: 'sanctum' } }).ok, true);
+  assert.equal(host.call('arena:start').ok, true);
+  assert.equal(host.last('arena:match').room, 'sanctum');
+  assert.equal(w.arena._lobbies.get(lobby.id).match.roomId, 'sanctum');
+  // Random picks one of the real rooms.
+  const w2 = fakeWorld();
+  const h2 = w2.connect('u9', 'Rae');
+  h2.call('arena:create', { settings: { bots: 1, room: 'random' } });
+  h2.call('arena:start');
+  assert.ok(L.ROOM_IDS.includes(h2.last('arena:match').room));
+});

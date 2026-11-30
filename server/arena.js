@@ -43,7 +43,8 @@ const LIMITS = {
   INPUT_STALE_MS: 250,    // controls older than this count as "let go" (a hidden tab stops sending)
 };
 
-const DEFAULT_SETTINGS = { mode: 'ffa', max: 8, stocks: 3, bots: 3, botSkill: 'normal', timeLimit: 420, private: false };
+const DEFAULT_SETTINGS = { mode: 'ffa', max: 8, stocks: 3, bots: 3, botSkill: 'normal', timeLimit: 420, private: false, room: 'classic' };
+const ROOM_CHOICES = Logic.ROOM_IDS.concat('random');
 // Room codes: no 0/O, 1/I/L — easy to read out and type.
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_LEN = 6;
@@ -70,6 +71,7 @@ function cleanSettings(raw, base) {
     botSkill: ['easy', 'normal', 'hard'].includes(r.botSkill) ? r.botSkill : b.botSkill,
     timeLimit: [180, 300, 420, 600].includes(Number(r.timeLimit)) ? Number(r.timeLimit) : b.timeLimit,
     private: r.private != null ? r.private === true : !!b.private,
+    room: ROOM_CHOICES.includes(r.room) ? r.room : (ROOM_CHOICES.includes(b.room) ? b.room : 'classic'),
   };
 }
 function cleanCode(v) { return String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LEN); }
@@ -277,7 +279,8 @@ function create(deps) {
     const rng = Logic.makeRng(seed);
     const players = humans.map((p) => ({ id: p.userId, name: p.username, look: p.look, loadout: p.loadout }));
     for (let i = 0; i < nBots; i++) players.push({ id: 'bot' + i, name: 'CPU ' + (i + 1), isBot: true, botSkill: l.settings.botSkill, loadout: Logic.randomLoadout(rng), look: null, botLook: (seed + i * 7919) >>> 0 });
-    const m = Logic.createMatch({ players, stocks: l.settings.stocks, seed, timeLimit: l.settings.timeLimit, mode: l.settings.mode });
+    const roomId = l.settings.room === 'random' ? Logic.ROOM_IDS[Math.floor(rng() * Logic.ROOM_IDS.length)] : l.settings.room;
+    const m = Logic.createMatch({ players, stocks: l.settings.stocks, seed, timeLimit: l.settings.timeLimit, mode: l.settings.mode, room: roomId });
     // A player whose socket is gone already plays as a bot.
     for (const p of humans) if (!p.socketId) { const f = Logic.fighterById(m, p.userId); if (f) f.isBot = true; }
     l.match = m;
@@ -286,7 +289,7 @@ function create(deps) {
     l.pendingEvents = [];
     l.endTimer = null;
     l.startInfo = {
-      lobbyId: l.id, seed, stocks: m.stocks, timeLimit: m.timeLimit,
+      lobbyId: l.id, seed, stocks: m.stocks, timeLimit: m.timeLimit, room: m.roomId,
       players: players.map((p) => ({ id: p.id, name: p.name, look: p.look, loadout: p.loadout, isBot: !!p.isBot, botLook: p.botLook })),
     };
     if (nsp) nsp.to(room(l)).emit('arena:match', l.startInfo);

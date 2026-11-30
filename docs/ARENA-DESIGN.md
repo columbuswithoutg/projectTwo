@@ -178,6 +178,17 @@ Dropped as "just a projectile": Strange's bolts, Star-Lord's guns, Iron Man/Loki
   and left out online with a note; admin: Minigames → Arena (points per title, price ×, starter checklist,
   live total). Tests: test/arena-shop.test.js. Not exercised: a real purchase on the live database (needs a
   QA user with watched titles; the success path is covered by the tests with fake models).
+- 2026-11-30 (step 8b, rooms): the rules read each match's room (js/arena-logic.js ROOMS; `R` is set by
+  step(), the renderer calls useRoom(match) before drawing). Avengers Tower (16 × 21, eight stacked ledges,
+  bulb over the middle one) and Sanctum (30 × 10, two 3.6 m solid pillars with tops you stand on, bulb over
+  the middle platform). New for pillars: teleports / growing / phase end push a body out the short way,
+  pillar tops count as ground for Groot's roots, bots hop over a pillar in their way. Looks: Tower = steel,
+  glowing cyan edges, glass with a night skyline and the Avengers "A"; Sanctum = wood, brass caps, the
+  round window and two slowly turning orange glyphs; Classic unchanged. Host picks Classic / Avengers Tower /
+  Sanctum / Random in the lobby (server resolves Random, `arena:match` carries the room); Practice has the
+  same picker; the menu backdrop cycles rooms. Checked: 40-match bot fuzz per room (no walls, pillars or stuck
+  bots), radar bots break the bulb in every room, bots reach the Tower top and cross / stand on the pillars,
+  online Tower match in the browser. Help guide card "Arena points and rooms" (GUIDE_VERSION 4). Step 8 done.
 - 2026-11-30 (tuning, owner approved): Ultron's Upload now costs 4 and the new body starts on 50 HP (a price
   change alone barely moved it: the value is the extra life). Nightcrawler costs 4; the behind-strike does 15
   + a 0.5 s stun, he is untouchable for 0.4 s in the smoke after any teleport, and 0.35 s after the strike he

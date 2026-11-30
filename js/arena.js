@@ -34,11 +34,12 @@ const ArenaGame = (() => {
   function start(container, opts) {
     const THREE = window.THREE;
     const A = L();
-    const { C, ROOM } = A;
+    const { C } = A;
     const kit = KIT();
     const o = opts || {};
     const localId = o.localId;
-    const match = A.createMatch({ players: o.players, stocks: o.stocks, seed: o.seed, timeLimit: o.timeLimit });
+    const match = A.createMatch({ players: o.players, stocks: o.stocks, seed: o.seed, timeLimit: o.timeLimit, room: o.room });
+    const ROOM = A.roomOf(match);   // Classic, Avengers Tower or Sanctum (docs/ARENA-DESIGN.md step 8)
     // Online: the server runs the match (server/arena.js); this page only
     // sends controls and draws the snapshots it gets back.
     const online = o.online || null;
@@ -89,10 +90,18 @@ const ArenaGame = (() => {
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const LIGHT_BG = new THREE.Color(0x2a3350);
+    // Each room's colours (Classic is the original look).
+    const THEMES = {
+      classic: { bg: 0x2a3350, wall: 0x6d5a78, floor: 0xb07a48, plat: 0xc98f4e, trim: 0xf2c14e, back: 0x8a4e45 },
+      tower:   { bg: 0x1b2640, wall: 0x56606e, floor: 0x3b424d, plat: 0x8f9bab, trim: 0x9fe6ff, back: 0x1c2a40 },
+      sanctum: { bg: 0x24170f, wall: 0x5a3b26, floor: 0x7a4e2e, plat: 0x8b5a34, trim: 0xd9a441, back: 0x40281a },
+    };
+    const TH = THEMES[ROOM.id] || THEMES.classic;
+    const LIGHT_BG = new THREE.Color(TH.bg);
     const DARK_BG = new THREE.Color(0x020203);
     scene.background = LIGHT_BG.clone();
-    scene.fog = new THREE.Fog(0x2a3350, 40, 90);
+    const fogExtra = Math.max(0, ROOM.h - 14) * 3;   // the tall Tower frames from further away
+    scene.fog = new THREE.Fog(TH.bg, 40 + fogExtra, 90 + fogExtra);
 
     const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 200);
     const camState = { x: ROOM.w / 2, y: ROOM.h / 2, dist: 40 };
@@ -105,7 +114,7 @@ const ArenaGame = (() => {
     key.target.position.set(ROOM.w / 2, ROOM.h / 2, 0);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
-    Object.assign(key.shadow.camera, { left: -16, right: 16, top: 12, bottom: -12, near: 1, far: 60 });
+    Object.assign(key.shadow.camera, { left: -(ROOM.w / 2 + 3), right: ROOM.w / 2 + 3, top: ROOM.h / 2 + 5, bottom: -(ROOM.h / 2 + 5), near: 1, far: 60 + fogExtra });
     scene.add(key, key.target);
     const bulbLight = new THREE.PointLight(0xffd59a, 3.0, 30, 1.0);
     bulbLight.position.set(ROOM.bulb.x, ROOM.bulb.y - 0.2, 0.6);
@@ -122,11 +131,11 @@ const ArenaGame = (() => {
     scene.add(radarEdges);
     const radarLineMat = new THREE.LineBasicMaterial({ color: 0xff2a2a, transparent: true, opacity: 0.55 });
 
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x6d5a78, roughness: 0.9 });
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0xb07a48, roughness: 0.8 });
-    const platMat = new THREE.MeshStandardMaterial({ color: 0xc98f4e, roughness: 0.6 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xf2c14e, roughness: 0.35, metalness: 0.4 });
-    const backMat = new THREE.MeshStandardMaterial({ color: 0x8a4e45, roughness: 1 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: TH.wall, roughness: ROOM.id === 'tower' ? 0.45 : 0.9, metalness: ROOM.id === 'tower' ? 0.5 : 0 });
+    const floorMat = new THREE.MeshStandardMaterial({ color: TH.floor, roughness: ROOM.id === 'tower' ? 0.35 : 0.8, metalness: ROOM.id === 'tower' ? 0.4 : 0 });
+    const platMat = new THREE.MeshStandardMaterial({ color: TH.plat, roughness: ROOM.id === 'tower' ? 0.3 : 0.6, metalness: ROOM.id === 'tower' ? 0.6 : 0 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: TH.trim, roughness: 0.35, metalness: 0.4, emissive: ROOM.id === 'tower' ? 0x2a6f8a : 0x000000 });
+    const backMat = new THREE.MeshStandardMaterial({ color: TH.back, roughness: 1 });
 
     function addBox(w, h, d, x, y, z, mat, edges) {
       const g = new THREE.BoxGeometry(w, h, d);
@@ -145,16 +154,80 @@ const ArenaGame = (() => {
     }
     // Back wall with brick-ish panels, floor, side walls, ceiling.
     addBox(ROOM.w + 12, ROOM.h + 12, 0.4, ROOM.w / 2, ROOM.h / 2, -ROOM_DEPTH / 2 - 0.2, backMat);
-    // Tall window-like panels so the back wall isn't flat (their faint glow goes out with the bulb).
-    const panelMat = new THREE.MeshStandardMaterial({ color: 0x9fc4ff, roughness: 1, emissive: 0x3a5f9a });
-    for (let i = 0; i < 6; i++) {
-      const panel = addBox(2.6, 6.5, 0.1, 2.5 + i * 4.2, 6.2, -ROOM_DEPTH / 2 + 0.02, panelMat);
-      panel.castShadow = false;
+    // Back-wall decoration (its faint glow goes out with the bulb, see glowMats).
+    const backZ = -ROOM_DEPTH / 2 + 0.02;
+    const glowMats = [];
+    const glyphs = [];
+    if (ROOM.id === 'tower') {
+      // Floor-to-ceiling glass with a night skyline behind it and an "A" up top.
+      const glass = new THREE.MeshStandardMaterial({ color: 0x2b4a74, roughness: 0.2, metalness: 0.3, emissive: 0x16304f });
+      glowMats.push(glass);
+      for (let i = 0; i < 4; i++) addBox(3.5, ROOM.h - 1, 0.08, 2 + i * 4, ROOM.h / 2, backZ, glass).castShadow = false;
+      const city = new THREE.MeshStandardMaterial({ color: 0x0d1626, roughness: 1 });
+      const lit = new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0xffc860, emissiveIntensity: 0.9 });
+      glowMats.push(lit);
+      let seed = 7;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      for (let x = 0.5; x < ROOM.w; x += 1.1 + rnd() * 0.8) {
+        const h = 2 + rnd() * 6;
+        addBox(1 + rnd() * 0.6, h, 0.05, x, h / 2, backZ + 0.03, city).castShadow = false;
+        for (let k = 0; k < 3; k++) if (rnd() < 0.6) addBox(0.12, 0.16, 0.04, x - 0.2 + rnd() * 0.4, 0.5 + rnd() * (h - 1), backZ + 0.06, lit).castShadow = false;
+      }
+      for (let i = 1; i < 4; i++) addBox(0.18, ROOM.h, 0.12, i * 4, ROOM.h / 2, backZ + 0.05, wallMat).castShadow = false;
+      // The Avengers "A" in a ring, high on the glass.
+      const logo = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.12, 8, 40), trimMat);
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.3, 0.08), trimMat); legL.rotation.z = -0.36; legL.position.x = -0.38;
+      const legR = legL.clone(); legR.rotation.z = 0.36; legR.position.x = 0.38;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.18, 0.08), trimMat); bar.position.y = -0.2;
+      logo.add(ring, legL, legR, bar);
+      logo.position.set(ROOM.w / 2, ROOM.h - 1.6, backZ + 0.1);
+      roomGroup.add(logo);
+    } else if (ROOM.id === 'sanctum') {
+      // The Sanctum's round window (the seal of Vishanti panes) and glowing orange glyphs.
+      const pane = new THREE.MeshStandardMaterial({ color: 0xbfd6ff, roughness: 0.6, emissive: 0x4a6a9a });
+      glowMats.push(pane);
+      const win = new THREE.Group();
+      win.add(new THREE.Mesh(new THREE.CircleGeometry(3.1, 48), pane));
+      const frame = new THREE.Mesh(new THREE.TorusGeometry(3.15, 0.22, 10, 48), trimMat);
+      win.add(frame);
+      for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.14, 0.06), trimMat); m.rotation.z = (i * Math.PI) / 3; m.position.z = 0.03; win.add(m); }
+      const inner = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.1, 8, 40), trimMat); inner.position.z = 0.03; win.add(inner);
+      win.position.set(ROOM.w / 2, ROOM.h - 3.4, backZ + 0.02);
+      roomGroup.add(win);
+      const glyph = new THREE.MeshBasicMaterial({ color: 0xff8a1a, transparent: true, opacity: 0.75 });
+      for (const gx of [4.5, ROOM.w - 4.5]) {
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.05, 6, 40), glyph));
+        g.add(new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.04, 6, 40), glyph));
+        for (let i = 0; i < 2; i++) { const sq = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.035, 4, 4), glyph); sq.rotation.z = i * Math.PI / 4; g.add(sq); }
+        g.position.set(gx, 6.6, backZ + 0.05);
+        g.userData.spin = gx < ROOM.w / 2 ? 0.25 : -0.25;
+        roomGroup.add(g);
+        glyphs.push(g);
+      }
+      // Wood panelling strips.
+      for (let x = 1.5; x < ROOM.w; x += 3) addBox(0.12, ROOM.h, 0.08, x, ROOM.h / 2, backZ + 0.01, wallMat).castShadow = false;
+    } else {
+      // Classic: tall window-like panels so the back wall isn't flat.
+      const panelMat = new THREE.MeshStandardMaterial({ color: 0x9fc4ff, roughness: 1, emissive: 0x3a5f9a });
+      glowMats.push(panelMat);
+      for (let i = 0; i < 6; i++) {
+        const panel = addBox(2.6, 6.5, 0.1, 2.5 + i * 4.2, 6.2, backZ, panelMat);
+        panel.castShadow = false;
+      }
     }
     addBox(ROOM.w + 12, 6, ROOM_DEPTH + 2, ROOM.w / 2, -3, 0, floorMat, true);
     addBox(5, ROOM.h + 12, ROOM_DEPTH + 2, -2.5, ROOM.h / 2, 0, wallMat, true);
     addBox(5, ROOM.h + 12, ROOM_DEPTH + 2, ROOM.w + 2.5, ROOM.h / 2, 0, wallMat, true);
     addBox(ROOM.w + 12, 5, ROOM_DEPTH + 2, ROOM.w / 2, ROOM.h + 2.5, 0, wallMat, false);
+    // Pillars (the Sanctum's two columns): solid, with a brass cap you can stand on.
+    for (const r of ROOM.solids) {
+      if (!r.inner) continue;
+      addBox(r.w, r.h, ROOM_DEPTH * 0.8, r.x + r.w / 2, r.y + r.h / 2, 0, wallMat, true);
+      addBox(r.w + 0.3, 0.25, ROOM_DEPTH * 0.84, r.x + r.w / 2, r.y + r.h - 0.12, 0, trimMat);
+      addBox(r.w + 0.3, 0.3, ROOM_DEPTH * 0.84, r.x + r.w / 2, r.y + 0.15, 0, trimMat);
+    }
     for (const p of ROOM.thins) {
       addBox(p.w, PLAT_T, ROOM_DEPTH * 0.7, p.x + p.w / 2, p.y - PLAT_T / 2, 0, platMat, true);
       // Gold end caps, like the screenshot's platforms.
@@ -1755,6 +1828,7 @@ const ArenaGame = (() => {
     }
     let darkMix = 0;   // 0 = lit, 1 = fully dark (eased)
     function draw(dt, now) {
+      A.useRoom(match);   // room-reading helpers (canSee, autoAim…) answer for this match
       const local = A.fighterById(match, localId);
       const radar = !!(local && A.has(local, 'dd_radar'));
       const dark = A.isDark(match);
@@ -1833,7 +1907,8 @@ const ArenaGame = (() => {
         if (draw._pulse <= 0) { draw._pulse = 1.1; ring(local.x, local.y + C.H / 2, 0xff3030, 1.1, 2.0, true); }
       }
       radarEdges.visible = radar && darkMix > 0.5;
-      panelMat.emissiveIntensity = 1 - darkMix;
+      for (const gm of glowMats) gm.emissiveIntensity = 1 - darkMix;
+      for (const g of glyphs) g.rotation.z += dt * g.userData.spin;
 
       // Vignette for a non-radar viewer in the dark.
       if (local && !radar && darkMix > 0.05 && local.alive) {
