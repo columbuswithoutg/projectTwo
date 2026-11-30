@@ -14,6 +14,7 @@ const auth = require('../middleware/auth');
 const { sanitizeCharacter } = require('../server/character');
 const Arena = require('../server/arena');
 const { getFriendIds } = require('../server/friendship');
+const ArenaShop = require('../server/arena-shop');
 
 const MAX_SOCKETS_PER_USER = 3;
 
@@ -22,7 +23,8 @@ let instance = null;
 module.exports = (io) => {
   const nsp = io.of('/arena');
   // Private lobbies show up for friends of their players (accepted friendships).
-  instance = Arena.create({ sanitizeLook: sanitizeCharacter, friendIds: (userId) => getFriendIds(userId) });
+  // Online lobbies only take powers the player owns (starters + bought).
+  instance = Arena.create({ sanitizeLook: sanitizeCharacter, friendIds: (userId) => getFriendIds(userId), ownedPowers: (userId) => ArenaShop.ownedPowers(userId) });
   instance.attach(nsp);
 
   nsp.use(async (socket, next) => {

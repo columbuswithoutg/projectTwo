@@ -33,6 +33,10 @@ const ArenaView = (() => {
   let _lobby = null;         // the lobby I'm in (server state)
   let _inMatch = false;
   let _connErr = '';
+  // Arena points shop (GET /api/arena/shop): points, owned powers, prices.
+  // null until loaded (or if it fails): nothing shows as locked then — the
+  // server still checks online kits.
+  let _shop = null;
   const SETTINGS_KEY = 'arena:setup:v1';
   const DEFAULTS = { mode: 'ffa', bots: 3, skill: 'normal', stocks: 3, loadout: ['dd_radar'] };
   const DEF_ONLINE = { mode: 'ffa', max: 8, stocks: 3, bots: 3, botSkill: 'normal', timeLimit: 420, private: false };
@@ -77,6 +81,7 @@ const ArenaView = (() => {
         <div class="arena-body" id="arena-body"></div>
       </div>`;
     connect();
+    loadShop(seq);
     show('home');
     startBackdrop();
     // The player's own look (best effort — the default character otherwise).
@@ -90,6 +95,40 @@ const ArenaView = (() => {
         if (_sock && _lobby) _sock.emit('arena:update', { look: _me });
       })
       .catch(() => { if (seq === _mountSeq) _me = Playground3D.defaultCharacter(); });
+  }
+
+  // ---------- Arena points + unlocks ----------
+  function loadShop(seq) {
+    fetch(`${API}/arena/shop`, { headers: { Authorization: `Bearer ${Auth.getToken()}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (seq !== _mountSeq || !d) return;
+        _shop = d;
+        if (_screen === 'home' || _screen === 'powers' || _screen === 'lobby') show(_screen);
+      })
+      .catch(() => {});
+  }
+  const owns = (id) => !_shop || _shop.owned.includes(id);
+  const lockedIn = (ids) => (ids || []).filter((id) => !owns(id));
+  const powerName = (id) => { const a = window.ArenaLogic.ABILITY_BY_ID[id]; return a ? a.name : id; };
+  const pointsChip = () => (_shop ? `<span class="arena-points" title="${_shop.pointsPerTitle} Arena points for every title you watch">⚡ <b>${_shop.points}</b> Arena points</span>` : '');
+  // A note under a kit that has powers you're only trying.
+  const trialNote = (ids) => {
+    const locked = lockedIn(ids);
+    if (!locked.length) return '';
+    return `<p class="arena-hint arena-trial-note">On trial: ${locked.map((id) => esc(powerName(id))).join(', ')} — ${locked.length === 1 ? 'it works' : 'they work'} in Practice; buy ${locked.length === 1 ? 'it' : 'them'} in Build your kit to use online.</p>`;
+  };
+  function buyPower(id, done) {
+    fetch(`${API}/arena/buy`, { method: 'POST', headers: { Authorization: `Bearer ${Auth.getToken()}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
+      .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+      .then(({ ok, d }) => {
+        if (d && d.shop) _shop = d.shop;
+        if (!ok) { toast((d && d.error) || 'Could not buy that'); done(false); return; }
+        const a = window.ArenaLogic.ABILITY_BY_ID[id];
+        toast(`Unlocked ${a.hero}: ${a.name}! (−${d.price} points)`);
+        done(true);
+      })
+      .catch(() => { toast('Could not buy that — check your connection'); done(false); });
   }
 
   const screenEl = () => _root && _root.querySelector('#arena-screen');
@@ -160,12 +199,12 @@ const ArenaView = (() => {
     const passives = ids.filter((id) => A.ABILITY_BY_ID[id].kind !== 'active');
     const slot = (i) => {
       const a = A.ABILITY_BY_ID[actives[i]];
-      return a ? `<div class="hm-slot"><span class="hm-slot-k">${i + 1}</span><span class="hm-slot-h">${esc(a.hero)}</span><b>${esc(a.name)}</b></div>`
+      return a ? `<div class="hm-slot${owns(a.id) ? '' : ' is-trial'}"><span class="hm-slot-k">${i + 1}</span><span class="hm-slot-h">${esc(a.hero)}${owns(a.id) ? '' : ' · Try'}</span><b>${esc(a.name)}</b></div>`
         : `<div class="hm-slot is-empty"><span class="hm-slot-k">${i + 1}</span><span>Empty</span></div>`;
     };
     return `<div class="hm-kit">
       <div class="hm-kit-row">${[0, 1, 2, 3].map(slot).join('')}</div>
-      <div class="hm-kit-foot"><span class="hm-budget"><b>${chk.cost}</b>/${A.BUDGET} pts</span>${passives.map((id) => `<span class="chip">${esc(A.ABILITY_BY_ID[id].name)}</span>`).join('')}</div>
+      <div class="hm-kit-foot"><span class="hm-budget"><b>${chk.cost}</b>/${A.BUDGET} pts</span>${passives.map((id) => `<span class="chip${owns(id) ? '' : ' is-trial'}">${esc(A.ABILITY_BY_ID[id].name)}${owns(id) ? '' : ' · Try'}</span>`).join('')}</div>
     </div>`;
   }
 
@@ -194,8 +233,9 @@ const ArenaView = (() => {
             </div>
           </section>
           <section class="arena-card-box">
-            <div class="arena-box-head"><h2>Your kit</h2><button type="button" class="arena-primary arena-small" id="ar-build">Build your kit</button></div>
+            <div class="arena-box-head"><h2>Your kit</h2>${pointsChip()}<button type="button" class="arena-primary arena-small" id="ar-build">Build your kit</button></div>
             ${kitHtml(kit)}
+            ${trialNote(kit)}
           </section>
           <section class="arena-card-box arena-practice">
             <div><h2>Practice</h2><p class="arena-hint">Fight bots on your own — try your kit out.</p></div>
@@ -255,6 +295,7 @@ const ArenaView = (() => {
         if (!_sock || !_sock.connected) { toast('Not connected yet'); return; }
         _sock.emit('arena:create', { name: el.querySelector('#ar-lname').value, settings: st, loadout: myLoadout(), look: _me }, (r) => {
           if (!r || !r.ok) { toast((r && r.error) || 'Could not create'); return; }
+          leftBehind();
           _creating = false;
           _lobby = r.lobby; show('lobby');
         });
@@ -344,6 +385,7 @@ const ArenaView = (() => {
         <div class="editor-top">
           <b class="hm-top-title">Build your kit</b>
           <div class="hm-top-budget" id="hm-budget"></div>
+          <div id="hm-points">${pointsChip()}</div>
           <button type="button" class="hm-done" id="hm-done">Done</button>
         </div>
         <div class="hm-powers-kit" id="hm-kit"></div>
@@ -352,6 +394,7 @@ const ArenaView = (() => {
             <img src="${powerImg(a.id)}" alt="" loading="lazy" decoding="async">
             <span class="pt-badge">${a.cost}</span>
             <span class="pt-check" aria-hidden="true">✓</span>
+            <span class="pt-lock" aria-hidden="true"></span>
             <span class="pt-text"><span class="pt-hero">${esc(a.hero)}</span><span class="pt-name">${esc(a.name)}</span></span>
           </button>`).join('')}</div></div>
         <div class="pt-modal" id="pt-modal" hidden></div>
@@ -363,20 +406,33 @@ const ArenaView = (() => {
     const save = (next) => {
       loadout = next;
       const st = loadSettings(); st.loadout = loadout; saveSettings(st);
-      if (_sock && _lobby) _sock.emit('arena:update', { loadout }, (r) => { if (!r || !r.ok) toast((r && r.error) || 'Could not save powers'); });
+      // Online the kit only carries owned powers (trial ones stay for Practice).
+      if (_sock && _lobby) _sock.emit('arena:update', { loadout: loadout.filter(owns) }, (r) => { if (!r || !r.ok) toast((r && r.error) || 'Could not save powers'); });
       update();
     };
     const update = () => {
       const chk = A.checkLoadout(loadout);
       el.querySelector('#hm-budget').innerHTML = `<b>${chk.cost}</b>/${A.BUDGET} pts · ${chk.actives}/${A.MAX_ACTIVE} active`;
-      el.querySelector('#hm-kit').innerHTML = kitHtml(loadout) + '<p class="lobby-note">Tap a picture to see the power and add it. Active powers go on buttons 1–4 in the order you pick them.</p>';
-      el.querySelectorAll('.power-tile').forEach((b) => b.setAttribute('aria-pressed', String(loadout.includes(b.dataset.id))));
+      el.querySelector('#hm-kit').innerHTML = kitHtml(loadout) + trialNote(loadout) + '<p class="lobby-note">Tap a picture to see the power and add it. Active powers go on buttons 1–4 in the order you pick them.' + (_shop ? ' Locked powers can be tried in Practice; watch titles to earn Arena points and unlock them.' : '') + '</p>';
+      el.querySelector('#hm-points').innerHTML = pointsChip();
+      el.querySelectorAll('.power-tile').forEach((b) => {
+        const id = b.dataset.id;
+        b.setAttribute('aria-pressed', String(loadout.includes(id)));
+        const locked = !owns(id);
+        b.classList.toggle('is-locked', locked);
+        b.querySelector('.pt-lock').textContent = locked ? '🔒 ' + _shop.prices[id] : '';
+      });
     };
     // The full card for one power, with Add / Remove.
     const openCard = (id) => {
       const a = A.ABILITY_BY_ID[id];
       const inKit = loadout.includes(id);
       const would = inKit ? null : A.checkLoadout(loadout.concat(id));
+      const locked = !owns(id);
+      const SL = window.ArenaShopLogic;
+      const buy = locked && _shop ? SL.canBuy(id, { titles: _shop.titles, spent: _shop.spent, bought: _shop.bought }, _shop) : null;
+      // In a lobby the kit is your online kit: only owned powers go in.
+      const blockAdd = locked && !!_lobby && !inKit;
       modal.innerHTML = `
         <div class="pt-scrim" data-close></div>
         <article class="pt-card" role="dialog" aria-modal="true" aria-label="${esc(a.hero + ': ' + a.name)}" style="--cost:${COST_COLORS[a.cost] || '#ccc'}">
@@ -386,13 +442,24 @@ const ArenaView = (() => {
           <div class="pt-info">
             <span class="pc-kind">${kindLabel(a)}</span>
             <p>${esc(a.blurb || '')}</p>
+            ${locked ? `<div class="pt-shop">
+              <p class="pt-price">🔒 Unlock for <b>${_shop.prices[id]}</b> Arena points <small>(you have ${_shop.points})</small></p>
+              ${buy && !buy.ok ? `<p class="pt-warn">${esc(buy.error)}</p>` : ''}
+              <button type="button" class="hm-done pt-buy" ${buy && buy.ok ? '' : 'disabled'}>Buy for ${_shop.prices[id]} points</button>
+            </div>` : _shop && _shop.starters.includes(id) ? '<p class="pt-owned">Starter power — free for everyone.</p>' : _shop ? '<p class="pt-owned">✓ Yours</p>' : ''}
             ${would && !would.ok ? `<p class="pt-warn">${esc(would.error)}</p>` : ''}
-            <button type="button" class="${inKit ? 'pt-remove' : 'hm-done'} pt-act" ${would && !would.ok ? 'disabled' : ''}>${inKit ? 'Remove from kit' : 'Add to kit'}</button>
+            ${blockAdd ? '<p class="pt-warn">Buy it to use it in this lobby (you can try it in Practice).</p>' : ''}
+            <button type="button" class="${inKit ? 'pt-remove' : locked ? 'pt-remove' : 'hm-done'} pt-act" ${(would && !would.ok) || blockAdd ? 'disabled' : ''}>${inKit ? 'Remove from kit' : locked ? 'Add to kit — try it in Practice' : 'Add to kit'}</button>
           </div>
         </article>`;
       modal.hidden = false;
       dropBroken(modal);
       modal.querySelectorAll('[data-close]').forEach((x) => x.addEventListener('click', closeCard));
+      const buyBtn = modal.querySelector('.pt-buy');
+      if (buyBtn) buyBtn.addEventListener('click', () => {
+        buyBtn.disabled = true;
+        buyPower(id, () => { update(); openCard(id); });
+      });
       modal.querySelector('.pt-act').addEventListener('click', () => {
         const next = inKit ? loadout.filter((x) => x !== id) : loadout.concat(id);
         const chk = A.checkLoadout(next);
@@ -407,6 +474,12 @@ const ArenaView = (() => {
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) closeCard(); });
     el.querySelector('#hm-done').addEventListener('click', () => show(back));
     update();
+  }
+
+  // Online kits only take owned powers (the server drops the rest).
+  function leftBehind() {
+    const locked = lockedIn(myLoadout());
+    if (locked.length) toast(`Left out online (not unlocked yet): ${locked.map(powerName).join(', ')}`);
   }
 
   // ---------- practice ----------
@@ -517,6 +590,7 @@ const ArenaView = (() => {
     if (!_sock || !_sock.connected) { toast('Not connected yet'); return; }
     _sock.emit('arena:join', { ...by, loadout: myLoadout(), look: _me }, (r) => {
       if (!r || !r.ok) { toast((r && r.error) || 'Could not join'); refreshList(); return; }
+      leftBehind();
       _lobby = r.lobby; show('lobby');
     });
   }

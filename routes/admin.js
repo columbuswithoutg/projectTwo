@@ -37,6 +37,8 @@ const MessagingLogic = require('../js/messaging-logic');
 const UserRequests = require('../server/user-requests');   // approve/reject a user's request
 const Username = require('../server/username');
 const auth = require('../middleware/auth');
+const ArenaLogic = require('../js/arena-logic');
+const ArenaShop = require('../server/arena-shop');
 // Pure payload validators for the config / CMS / board routes below.
 const {
   pickNumber, diffConfig,
@@ -726,7 +728,9 @@ const CONFIG_RULES = {
   'world.maxProps':    { min: 1, max: 60, integer: true },
   'world.homeMaxProps':{ min: 1, max: 60, integer: true },
   'world.sceneRoundSec':{ min: 15, max: 60, integer: true },
-  'world.quoteRoundSec':{ min: 10, max: 30, integer: true }
+  'world.quoteRoundSec':{ min: 10, max: 30, integer: true },
+  'arena.pointsPerTitle':{ min: 1, max: 100, integer: true },
+  'arena.priceMul':    { min: 1, max: 50, integer: true }
 };
 
 // Per-NPC body type (world.npcBodyTypes): keys must be real NPC ids, values a
@@ -735,13 +739,17 @@ const NPC_BODY_RULE = { min: 0, max: 1, integer: true };
 
 // pickNumber / diffConfig: server/admin-sanitize.js.
 
+// The Arena page's starter picker: every power with its price inputs.
+const arenaPowers = () => ArenaLogic.ABILITIES.filter((a) => a.ready).map((a) => ({ id: a.id, hero: a.hero, name: a.name, cost: a.cost }));
+
 router.get('/config', async (req, res) => {
   const defaults = AdminConfig.defaults();
   const doc = await AdminConfig.findOne({}).lean();
   if (!doc) {
-    return res.json({ ...defaults, version: 0, updatedBy: '', updatedAt: null });
+    return res.json({ ...defaults, version: 0, updatedBy: '', updatedAt: null, arenaPowers: arenaPowers() });
   }
-  res.json(doc);
+  // Saved before the Arena section existed → show its defaults.
+  res.json({ ...doc, arena: { ...defaults.arena, ...(doc.arena || {}) }, arenaPowers: arenaPowers() });
 });
 
 router.put('/config', async (req, res) => {
@@ -786,6 +794,14 @@ router.put('/config', async (req, res) => {
     if ('quoteSuggestEnabled' in body.flags) update['flags.quoteSuggestEnabled'] = !!body.flags.quoteSuggestEnabled;
   }
 
+  // Arena starter powers: known power ids only (duplicates dropped).
+  const starters = body.arena && body.arena.starters;
+  if (starters !== undefined) {
+    if (!Array.isArray(starters) || starters.length > 40 || starters.some((id) => typeof id !== 'string' || !ArenaLogic.ABILITY_BY_ID[id])) {
+      errors['arena.starters'] = 'must be a list of power ids';
+    } else update['arena.starters'] = [...new Set(starters)];
+  }
+
   // pauseMin must be < pauseMax — silently swap if both updated and inverted
   // would lock walkers in a bad state at frame time.
   const newMin = update['walker.pauseMin'];
@@ -814,6 +830,7 @@ router.put('/config', async (req, res) => {
   logAudit(req, 'configChange', null, { diff: diffConfig(before || AdminConfig.defaults(), after) });
   SceneData.invalidate('settings');   // Scene Guess on/off + round length apply at once
   QuoteData.invalidate('settings');   // …and Quote Guess's
+  ArenaShop.invalidateConfig();       // Arena prices / points / starters apply at once
   res.json(after);
 });
 
@@ -831,6 +848,7 @@ router.post('/config/reset', async (req, res) => {
   logAudit(req, 'configChange', null, { reset: true, diff: diffConfig(before || defaults, after) });
   SceneData.invalidate('settings');
   QuoteData.invalidate('settings');
+  ArenaShop.invalidateConfig();
   res.json(after);
 });
 

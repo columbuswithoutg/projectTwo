@@ -59,6 +59,13 @@ const UserSchema = new mongoose.Schema({
   // created from "Start your own" on that page.
   shareToken: { type: String },
   shareJoins: { type: Number, default: 0 },
+  // Arena power shop (js/arena-shop-logic.js, routes/arena.js): powers bought
+  // with Arena points, and the points spent on them. The balance itself is
+  // worked out from watchedProjects (points per title × titles − spent).
+  arena: {
+    owned: { type: [String], default: [] },
+    spent: { type: Number, default: 0, min: 0 }
+  },
   // Admin-panel fields. isAdmin is set manually in MongoDB (no public path
   // to admin promotion). banned/bannedAt/banReason gate the user out of the
   // app; tokenVersion is bumped on ban so existing JWTs invalidate without

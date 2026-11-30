@@ -1280,3 +1280,9 @@
 @media (prefers-reduced-motion: reduce) {
   .admin-side { transition: none; }
 }
+
+/* Admin → Arena: the starter-power checklist (left-aligned names, two columns on wide screens). */
+.admin-arena-starters { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 6px; }
+.admin-arena-starters .admin-config-row.admin-config-toggle { grid-template-columns: auto 1fr; gap: 10px; }
+.admin-arena-starters .admin-config-toggle span { text-align: left; flex: 1; }
+.admin-arena-starters small { opacity: .7; }

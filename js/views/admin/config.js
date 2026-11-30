@@ -26,7 +26,9 @@
     { path: 'world.maxProps',     label: 'Props per house (/world)', min: 1,    max: 60,     step: 1,    default: 40,    section: 'limits' },
     { path: 'world.homeMaxProps', label: 'Props per room (/home)',  min: 1,     max: 60,     step: 1,    default: 40,    section: 'limits' },
     { path: 'world.sceneRoundSec', label: 'Seconds per round',      min: 15,    max: 60,     step: 1,    default: 30,    section: 'scene' },
-    { path: 'world.quoteRoundSec', label: 'Seconds per round',      min: 10,    max: 30,     step: 1,    default: 20,    section: 'quote' }
+    { path: 'world.quoteRoundSec', label: 'Seconds per round',      min: 10,    max: 30,     step: 1,    default: 20,    section: 'quote' },
+    { path: 'arena.pointsPerTitle', label: 'Arena points per watched title', min: 1, max: 100, step: 1, default: 10, section: 'arena' },
+    { path: 'arena.priceMul',      label: 'Price = kit cost ×',     min: 1,     max: 50,     step: 1,    default: 5,     section: 'arena' }
   ];
 
   const TOGGLES = [
@@ -44,6 +46,7 @@
     npcs: 'Pick the body each hero uses in /world. Global — every player sees the same heroes. Players see the change on their next /world entry (page load).',
     event: 'Global switch — applies to every player. When on, the /world Infinity Stone hunt and snap are live; when off, the server refuses stone grabs/snaps and the HUD is hidden. Players see the change on their next /world entry (page load).',
     scene: 'Master switch, off by default. While off, players see no trace of Scene Guess and any running game ends. When on, only islands you switch on below (each needs 10 stills) show the game. Takes effect on save.',
+    arena: 'Arena points: every watched title earns the points below (titles watched before count too). A power costs its kit points × the multiplier. Starter powers are free for everyone. Bought powers are kept for good, so lowering a price never refunds anyone. Takes effect on save.',
     quote: 'Master switch, off by default. While off, players see no trace of Quote Guess. When on, only islands you switch on below (each needs 10 lines from 4+ speakers) show the game. Suggestions go to People → Quote suggestions and only work while Quote Guess itself is on.'
   };
 
@@ -214,6 +217,21 @@
       } else if (sec === 'npcs') {
         inner = `<h3 class="admin-h3">World NPCs — body type</h3>
           <p class="admin-config-help">${esc(HELP.npcs)}</p>${Config._npcs()}`;
+      } else if (sec === 'arena') {
+        const powers = cfg.arenaPowers || [];
+        const starters = new Set((cfg.arena && cfg.arena.starters) || []);
+        const mul = (cfg.arena && cfg.arena.priceMul) || 5;
+        const total = powers.filter((p) => !starters.has(p.id)).reduce((s, p) => s + p.cost * mul, 0);
+        const ppt = (cfg.arena && cfg.arena.pointsPerTitle) || 10;
+        inner = `<h3 class="admin-h3">Arena points & prices</h3>
+          <p class="admin-config-help">${esc(HELP.arena)}</p>${Config._sliders('arena')}
+          <p class="admin-config-help">Unlocking every non-starter power costs <b>${total}</b> points ≈ <b>${Math.ceil(total / ppt)}</b> watched titles.</p>
+          <h3 class="admin-h3">Starter powers (free)</h3>
+          <div class="admin-arena-starters">${powers.map((p) => `
+            <label class="admin-config-row admin-config-toggle">
+              <input type="checkbox" data-arena-starter="${esc(p.id)}" ${starters.has(p.id) ? 'checked' : ''} />
+              <span>${esc(p.hero)}: ${esc(p.name)} <small>(${p.cost} pt · ${p.cost * mul} points)</small></span>
+            </label>`).join('')}</div>`;
       } else if (sec === 'event') {
         inner = `<h3 class="admin-h3">World event</h3>
           <p class="admin-config-help">${esc(HELP.event)}</p>${Config._toggles('event')}`;
@@ -245,7 +263,14 @@
         });
       });
 
-      body.querySelectorAll('input[type="checkbox"]').forEach(input => {
+      body.querySelectorAll('input[data-arena-starter]').forEach(input => {
+        input.addEventListener('change', () => {
+          const picked = [...body.querySelectorAll('input[data-arena-starter]')].filter(i => i.checked).map(i => i.dataset.arenaStarter);
+          Config._state.current.arena = { ...(Config._state.current.arena || {}), starters: picked };
+          Config._markDirty();
+        });
+      });
+      body.querySelectorAll('input[type="checkbox"][data-path]').forEach(input => {
         input.addEventListener('change', (e) => {
           const path = e.target.dataset.path;
           setPath(Config._state.current, path, !!e.target.checked);
@@ -310,6 +335,11 @@
           homeMaxProps: Number.isFinite(cfg.world?.homeMaxProps) ? cfg.world.homeMaxProps : 40,
           sceneRoundSec: Number.isFinite(cfg.world?.sceneRoundSec) ? cfg.world.sceneRoundSec : 30,
           quoteRoundSec: Number.isFinite(cfg.world?.quoteRoundSec) ? cfg.world.quoteRoundSec : 20
+        },
+        arena: {
+          pointsPerTitle: Number.isFinite(cfg.arena?.pointsPerTitle) ? cfg.arena.pointsPerTitle : 10,
+          priceMul: Number.isFinite(cfg.arena?.priceMul) ? cfg.arena.priceMul : 5,
+          starters: Array.isArray(cfg.arena?.starters) ? cfg.arena.starters : []
         }
       };
       try {
@@ -390,7 +420,7 @@
     }
     return sections[name];
   };
-  for (const name of ['physics', 'defaults', 'npcs', 'event']) {
+  for (const name of ['physics', 'defaults', 'npcs', 'event', 'arena']) {
     AdminView._tabs[name] = AdminView._configSection(name);
   }
 })();

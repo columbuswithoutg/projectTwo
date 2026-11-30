@@ -31,6 +31,7 @@
  * clock, timers and namespace); routes/arena-socket.js wires the real one.
  ************************************************/
 const Logic = require('../js/arena-logic');
+const ShopLogic = require('../js/arena-shop-logic');
 
 const LIMITS = {
   MAX_LOBBIES: 60,
@@ -72,8 +73,11 @@ function cleanSettings(raw, base) {
   };
 }
 function cleanCode(v) { return String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LEN); }
-function cleanLoadout(raw) {
-  const ids = Array.isArray(raw) ? raw.filter((x) => typeof x === 'string').slice(0, 12) : [];
+// owned: a Set of the powers this player may use online (null = any).
+// Powers they don't own are dropped (they can still try them in Practice).
+function cleanLoadout(raw, owned) {
+  let ids = Array.isArray(raw) ? raw.filter((x) => typeof x === 'string').slice(0, 12) : [];
+  if (owned) ids = ids.filter((id) => owned.has(id));
   return Logic.checkLoadout(ids).ok ? ids : [];
 }
 function num(v, lo, hi) { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : 0; }
@@ -142,6 +146,15 @@ function create(deps) {
   const sanitizeLook = d.sanitizeLook || ((x) => (x && typeof x === 'object' ? x : null));
   // userId → Set of friend ids (Promise or Set); null = no friend lookups.
   const friendIds = d.friendIds || null;
+  // userId → Set of powers usable online (Promise or Set); null = every power.
+  const ownedPowers = d.ownedPowers || null;
+  function withOwned(socket, fn) {
+    if (!ownedPowers) { socket.data.owned = null; return fn(); }
+    return Promise.resolve(ownedPowers(socket.data.userId)).then((set) => {
+      socket.data.owned = set instanceof Set ? set : new Set(set || []);
+      return fn();
+    });
+  }
   const random = d.random || Math.random;
 
   let nsp = null;
@@ -214,7 +227,7 @@ function create(deps) {
       username: String(socket.data.username || 'Player').slice(0, 40),
       socketId: socket.id,
       ready: false,
-      loadout: cleanLoadout(raw && raw.loadout),
+      loadout: cleanLoadout(raw && raw.loadout, socket.data.owned || null),
       look: sanitizeLook(raw && raw.look),
     });
     userLobby.set(userId, l.id);
@@ -407,6 +420,8 @@ function create(deps) {
       if (r.loadout !== undefined) {
         const ids = Array.isArray(r.loadout) ? r.loadout : [];
         if (!Logic.checkLoadout(ids).ok) return ack({ ok: false, error: Logic.checkLoadout(ids).error || 'Bad loadout' });
+        const locked = socket.data.owned ? ShopLogic.firstLocked(ids, socket.data.owned) : null;
+        if (locked) return ack({ ok: false, error: ShopLogic.lockedMessage(locked), locked });
         p.loadout = ids.slice();
       }
       if (r.look !== undefined) p.look = sanitizeLook(r.look);
@@ -505,10 +520,12 @@ function create(deps) {
       } catch (e) { log('[arena] ' + name + ' failed', e); reply({ ok: false, error: 'Server error' }); }
     };
     socket.on('arena:list', wrap('list', H.list));
-    socket.on('arena:create', wrap('create', H.create));
-    socket.on('arena:join', wrap('join', H.join));
+    // Joining or changing your kit first loads which powers you own (the shop).
+    const owned = (fn) => (s, r, a) => withOwned(s, () => fn(s, r, a));
+    socket.on('arena:create', wrap('create', owned(H.create)));
+    socket.on('arena:join', wrap('join', owned(H.join)));
     socket.on('arena:leave', wrap('leave', H.leave));
-    socket.on('arena:update', wrap('update', H.update));
+    socket.on('arena:update', wrap('update', owned(H.update)));
     socket.on('arena:settings', wrap('settings', H.settings));
     socket.on('arena:kick', wrap('kick', H.kick));
     socket.on('arena:start', wrap('start', H.start));

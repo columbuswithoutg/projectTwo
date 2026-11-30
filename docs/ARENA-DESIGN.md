@@ -171,6 +171,13 @@ Dropped as "just a projectile": Strange's bolts, Star-Lord's guns, Iron Man/Loki
   guide describe the new controls and the lobby screen. Balance notes (not changed, owner's call): Ultron's
   Upload is the strongest power for its 3 points (it is a 4th life), Nightcrawler the weakest; bots-only
   matches take ~35 s, same as before step 7.
+- 2026-11-30 (step 8a, points): Arena points + power shop built. Rules: js/arena-shop-logic.js (shared);
+  server: server/arena-shop.js + routes/arena.js (GET /api/arena/shop, POST /api/arena/buy, one atomic update),
+  user.arena { owned, spent }; online lobbies drop / refuse powers you don't own (server/arena.js, ownedPowers
+  dep); page: points chip, locked tiles with prices, Buy / "Watch N more titles", trial powers marked "Try"
+  and left out online with a note; admin: Minigames → Arena (points per title, price ×, starter checklist,
+  live total). Tests: test/arena-shop.test.js. Not exercised: a real purchase on the live database (needs a
+  QA user with watched titles; the success path is covered by the tests with fake models).
 - 2026-11-30 (tuning, owner approved): Ultron's Upload now costs 4 and the new body starts on 50 HP (a price
   change alone barely moved it: the value is the extra life). Nightcrawler costs 4; the behind-strike does 15
   + a 0.5 s stun, he is untouchable for 0.4 s in the smoke after any teleport, and 0.35 s after the strike he
@@ -218,6 +225,41 @@ otherwise the Fox films). Numbers are starting values, tuned after playtests.
 | Green Goblin: Pumpkin Bombs | active, aimed | Lobbed bomb bounces once, then explodes (16 dmg in a radius) | 3 |
 | Green Goblin: Glider | active, press | Ride the glider: flight on a meter; ramming someone does 10 | 4 |
 | Mysterio: Illusion Fog | active, point | Green fog dome at a spot for 6 s; enemies inside see fake Mysterios and their aim is scrambled | 4 |
+
+## Step 8 — Arena points + more rooms (Q&A 2026-11-30, approved)
+The site has no points system today, so this adds one just for the Arena.
+
+**Points**
+- You earn **10 Arena points per title watched** (first watch only, rewatches earn nothing). Titles watched
+  before this ships count too. Balance = 10 × titles watched − points spent (worked out on the server from
+  `watchedProjects`; only what you spent is stored).
+- **Price of a power = its kit cost × 5** (a 2-pt power = 10 points, a 6-pt power = 30). Buying everything
+  ≈ 655 points (~66 of ~92 titles).
+- **Starter set, free for everyone:** Web Shooters, Billy Club, Healing Factor, Widow's Bite, Grapple Line,
+  Rocket Boots (11 kit points, so a full kit works on day one).
+- Bought powers are yours for good. **No refunds.**
+- **Locked powers can be tried in Practice vs bots** (marked "Try"); **online lobbies only accept powers you
+  own** (checked on the server). Bots can use any power.
+- Where it shows: a points chip on the Arena home kit and in Build your kit; locked tiles show a lock and the
+  price; the power card has **Buy (N points)** (greyed out with "Watch N more titles" when short) and
+  **Try in practice**.
+- **Admin page → Arena:** points per title, the price multiplier and the starter set, applied right away.
+- Server: `user.arena = { owned: [powerId], spent }`; `GET /api/arena/shop` (balance, owned, prices,
+  starters) and `POST /api/arena/buy` (one atomic update that refuses when the balance is short or the power
+  is already owned); lobby loadouts are checked against what the player owns.
+
+**Rooms** (the host picks Classic, Avengers Tower, Sanctum or Random in the lobby settings; Practice too)
+- **Avengers Tower:** tall and narrow with many stacked ledges, for vertical fights where flyers shine.
+  Glass-and-steel look with a city skyline.
+- **Sanctum:** wide hall, low ceiling, two solid pillars to hide behind and climb, for ground fights.
+  Wood, the round window and orange glyphs.
+- Each room has its own bulb spot and spawn points. The rules engine stops assuming one room: every
+  collision, spawn, camera and bot-climb check reads the match's room. Solid pillars are new (inner walls), so
+  wall-slide, grapple, ricochets, roots, ice and Nightcrawler's blink all get re-tested against them.
+
+**Build order:** points on the server (+ tests) → shop UI (locks, Buy, Try) → online lobby check → admin
+section → room refactor (Classic unchanged, all tests still green) → Avengers Tower → Sanctum → lobby /
+practice room picker. Each verified before the next.
 
 ## Build order (each step verified before the next)
 1. Room + 2.5D camera + movement + punch + lives + bots (offline, vs bots).

@@ -37,7 +37,8 @@ const ADMIN_NAV = [
   ] },
   { group: 'Minigames', items: [
     { key: 'scene-guess', label: 'Scene Guess', pane: () => AdminView._tabs['scene-guess'] },
-    { key: 'quote-guess', label: 'Quote Guess', pane: () => AdminView._tabs['quote-guess'] }
+    { key: 'quote-guess', label: 'Quote Guess', pane: () => AdminView._tabs['quote-guess'] },
+    { key: 'arena', label: 'Arena', pane: () => AdminView._tabs.arena }
   ] },
   { group: 'World settings', items: [
     { key: 'physics', label: 'Physics & limits', pane: () => AdminView._tabs.physics },

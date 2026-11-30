@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const ARENA_SHOP = require('../js/arena-shop-logic').DEFAULTS;
 
 // Singleton document — there is exactly one AdminConfig row, always
 // accessed via findOneAndUpdate({}, ..., {upsert:true}). Mirrors the
@@ -56,6 +57,13 @@ const AdminConfigSchema = new mongoose.Schema({
     // Quote Guess: seconds per round (QuoteGuessLogic.ROUND_SEC_MIN/MAX).
     quoteRoundSec: { type: Number, default: 20, min: 10, max: 30 }
   },
+  // Arena power shop (js/arena-shop-logic.js DEFAULTS): Arena points per
+  // watched title, price = kit cost × priceMul, and the free starter powers.
+  arena: {
+    pointsPerTitle: { type: Number, default: ARENA_SHOP.pointsPerTitle, min: 1, max: 100 },
+    priceMul:       { type: Number, default: ARENA_SHOP.priceMul, min: 1, max: 50 },
+    starters:       { type: [String], default: () => ARENA_SHOP.starters.slice() }
+  },
   // Bumped on every save so the client can detect staleness. Currently
   // unused for cache busting (the boot-time fetch is fresh per page load),
   // but reserved so a future ETag/SSE push has a comparison value.
@@ -72,7 +80,8 @@ AdminConfigSchema.statics.defaults = function () {
     encounter: { dist: 26, cooldown: 30000 },
     fight:     { spawnChance: 0.15 },
     flags:     { fightsEnabled: false, dialoguesEnabled: true, worldEventStonesEnabled: false, sceneGuessEnabled: false, quoteGuessEnabled: false, quoteSuggestEnabled: false },
-    world:     { npcBodyTypes: {}, maxProps: 40, homeMaxProps: 40, sceneRoundSec: 30, quoteRoundSec: 20 }
+    world:     { npcBodyTypes: {}, maxProps: 40, homeMaxProps: 40, sceneRoundSec: 30, quoteRoundSec: 20 },
+    arena:     { pointsPerTitle: ARENA_SHOP.pointsPerTitle, priceMul: ARENA_SHOP.priceMul, starters: ARENA_SHOP.starters.slice() }
   };
 };
 
