@@ -128,11 +128,11 @@
       cards: [
         { id: 'fight', title: 'Fight with superpowers', img: null, steps: [
           'Open Arena from the menu, or walk into the Arena building in the World.',
-          'Pick your powers (12 points, up to 4 you press), then FIGHT against bots or Play online with friends.',
+          'Build your kit (12 points, up to 4 powers you press), then practise against bots or join a lobby to play online.',
           'Everyone has 100 HP per life; the last fighter with lives left wins.'
         ], keys: [['A / D', 'Move'], ['W / Space', 'Jump (twice for a double jump)'], ['J / click', 'Punch (hold W to punch up)'], ['Hold 1–4', 'Aim a power with the mouse, let go to use it'], ['Esc', 'Menu']] },
         { id: 'online', title: 'Play online', img: null, steps: [
-          'Tap Play online, then Host a lobby or Join one from the list.',
+          'On the Arena page, join a lobby from the list, type a friend’s room code, or create your own (public, or private for friends).',
           'Everyone picks powers and taps Ready; the host starts the match.',
           'Bots can fill empty seats. If you drop out, a bot plays for you until you come back.'
         ] },

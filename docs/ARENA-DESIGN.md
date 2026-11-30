@@ -161,6 +161,16 @@ Dropped as "just a projectile": Strange's bolts, Star-Lord's guns, Iron Man/Loki
   turns enemies' aimed and quick casts up to ±80° off course (punches are not affected), only one dome per
   Mysterio, and only enemies standing inside see the fake Mysterios. Next: step 8 (watched points unlock
   powers, more rooms).
+- 2026-11-30 (playtest): bot fuzzing (40 matches, every power, per-tick checks), real keyboard / mouse play,
+  an online match and an independent code review. Fixed: the hit that KOs an Ultron no longer webs /
+  freezes / roots / hexes his new body, and Thor's chain jumps from where he fell; the glider stops while
+  rooted or frozen and sinks through one-way platforms when you fly down; a frozen Hulk can't punch or
+  cast; Drax's stand-still no longer drains or switches off Sue's invisibility; Luke Cage isn't stunned by a
+  hex fling; pumpkin bombs and Rocket's blast still go off on a spawn-shielded fighter; no recoil slide
+  while rooted; a charge reads as "charging" online from its first moment; the How to play text and Help
+  guide describe the new controls and the lobby screen. Balance notes (not changed, owner's call): Ultron's
+  Upload is the strongest power for its 3 points (it is a 4th life), Nightcrawler the weakest; bots-only
+  matches take ~35 s, same as before step 7.
 
 ## Step 7 — new heroes (Q&A 2026-11-30, all decided up front)
 Built batch by batch, one power at a time: rules + its own test → switched on → costume/effects →

@@ -1129,6 +1129,10 @@ test('Glider: free flight on a 5 s meter (no gravity), ramming at speed does 10 
   const hp0 = x.hp;
   run(m, 0.5, () => ({ g: { mx: 1 }, x: {} }));
   assert.equal(hp0 - x.hp, C.GLIDER.ram, 'rammed once for 10');
+  // Holding down sinks through one-way platforms (it used to park you on top of them).
+  place(g, 13, 6.5); g.onGround = true;
+  run(m, 1, () => ({ g: { my: -1 }, x: {} }));
+  assert.ok(g.y < 0.01 && g.glider, 'down through the top platform to the floor: y=' + g.y.toFixed(2));
   // Hop off: gravity again.
   g.cds = {};
   stepEv(m, { g: { cast: { id: 'goblin_glider' } } });
@@ -1174,6 +1178,90 @@ test('Illusion Fog: a 6 s dome at the aimed spot; enemies inside cast off course
   assert.ok(botsUse('mysterio_fog') > 2);
 });
 
+// ===== playtest fixes (2026-11-30) =====
+test('playtest fix: the hit that knocks out an Ultron does not web / freeze / hex / root his new body, and lightning chains from where he fell', () => {
+  for (const [id, aim] of [['spidey_web', [1, 0.05]], ['iceman_ice', [1, 0.05]], ['groot_roots', [1, 0]], ['wanda_hex', [1, 0.05]]]) {
+    const m = match([{ id: 'a', loadout: [id] }, { id: 'u', loadout: ['ultron_upload'] }]);
+    const [a, u] = m.fighters;
+    place(a, 4, 0); place(u, 7, 0); u.hp = 1;
+    castAt(m, a, id, aim[0], aim[1]);
+    run(m, 0.4, () => ({ a: {}, u: {} }));
+    assert.equal(u.uploaded, true, id + ': uploaded');
+    assert.ok(u.rootT === 0 && u.frozenT === 0 && !u.hex, `${id}: new body is free (root ${u.rootT}, frozen ${u.frozenT}, hex ${!!u.hex})`);
+  }
+  const m = match([{ id: 't', loadout: ['thor_mjolnir'] }, { id: 'u', loadout: ['ultron_upload'] }, { id: 'b' }]);
+  const [t, u, b] = m.fighters;
+  place(t, 3, 0); place(u, 6, 0); place(b, 8, 0); u.hp = 1;
+  castAt(m, t, 'thor_mjolnir', 1, -0.05);
+  assert.equal(u.uploaded, true);
+  assert.ok(b.hp < C.MAX_HP, 'the chain jumped from where Ultron fell to the fighter next to him');
+});
+
+test('playtest fix: the glider stops while rooted / frozen; a frozen Hulk cannot punch or cast', () => {
+  const m = match([{ id: 'g', loadout: ['goblin_glider'] }, { id: 's', loadout: ['spidey_web'] }]);
+  const [g, s] = m.fighters;
+  place(g, 10, 3); place(s, 4, 3); s.onGround = true;
+  stepEv(m, { g: { cast: { id: 'goblin_glider' } } });
+  castAt(m, s, 'spidey_web', 1, 0.05);
+  run(m, 0.3, () => ({ g: {}, s: {} }));
+  assert.ok(g.rootT > 0, 'webbed on the glider');
+  const p = [g.x, g.y];
+  run(m, 0.5, () => ({ g: { mx: 1, my: 1 }, s: {} }));
+  assert.ok(Math.hypot(g.x - p[0], g.y - p[1]) < 0.05, 'stuck in the web');
+  // Frozen Hulk.
+  const m2 = match([{ id: 'h', loadout: ['hulk_rage', 'ironman_suit'] }, { id: 'i', loadout: ['iceman_ice'] }]);
+  const [h, i] = m2.fighters;
+  place(h, 10, 0); place(i, 6, 0);
+  stepEv(m2, { h: { cast: { id: 'hulk_rage' } } });
+  castAt(m2, i, 'iceman_ice', 1, 0.05);
+  run(m2, 0.6, () => ({ h: {}, i: {} }));
+  assert.ok(h.frozenT > 0 && h.hitstun === 0, 'frozen but his stun already ran out');
+  const ev = [];
+  for (let k = 0; k < 10; k++) ev.push(...stepEv(m2, { h: { punch: k % 2 === 0, cast: { id: 'ironman_suit', ax: -1, ay: 0 } }, i: {} }));
+  assert.ok(!ev.some((e) => (e.type === 'punch' || e.type === 'cast') && e.id === 'h'), 'no punch or cast while frozen');
+});
+
+test('playtest fix: Drax standing still does not drain or switch off Sue’s invisibility; Sue’s toggle takes over cleanly', () => {
+  const m = match([{ id: 'd', loadout: ['drax_still', 'sue_invis'] }, { id: 'x' }]);
+  const [d, x] = m.fighters;
+  place(d, 5, 0); place(x, 22, 0);
+  let toggles = 0;
+  for (let k = 0; k < 12 * 60; k++) for (const e of stepEv(m, { d: {}, x: {} })) if (e.type === 'toggle') toggles++;
+  assert.equal(toggles, 0, 'no surprise toggles');
+  assert.equal(d.invis, true);
+  assert.equal(d.meters.sue_invis, 1, 'Sue’s meter untouched');
+  // Pressing Sue’s power now makes it hers: the meter drains and pressing again ends it.
+  stepEv(m, { d: { cast: { id: 'sue_invis' } } });
+  assert.equal(d.draxInvis, false);
+  run(m, 1, () => ({ d: {}, x: {} }));
+  assert.ok(d.meters.sue_invis < 0.9, 'Sue’s meter drains now');
+});
+
+test('playtest fix: Luke Cage is not stunned by a hex fling; bombs and blasts still go off on a spawn shield; no recoil slide while rooted', () => {
+  const m = match([{ id: 'w', loadout: ['wanda_hex'] }, { id: 'l', loadout: ['cage_skin'] }]);
+  const [w, l] = m.fighters;
+  place(w, 6, 0); place(l, 9, 0);
+  castAt(m, w, 'wanda_hex', 1, 0.05);
+  let maxStun = 0;
+  for (let k = 0; k < 120; k++) { stepEv(m, { w: {}, l: {} }); maxStun = Math.max(maxStun, l.hitstun); }
+  assert.equal(maxStun, 0);
+  // Pumpkin into a spawn shield: it still explodes on the people next to them.
+  const m2 = match([{ id: 'g', loadout: ['goblin_bombs'] }, { id: 's' }, { id: 'n' }]);
+  const [g, s, n] = m2.fighters;
+  place(g, 4, 0); place(s, 7, 0); place(n, 7.7, 0); s.shield = 2;
+  castAt(m2, g, 'goblin_bombs', 1, 0);
+  run(m2, 0.5, () => ({ g: {}, s: {}, n: {} }));
+  assert.equal(s.hp, C.MAX_HP, 'shielded one unhurt');
+  assert.equal(n.hp, C.MAX_HP - C.PUMPKIN.dmg, 'neighbour caught in the blast');
+  // Rooted Rocket doesn't slide from the recoil.
+  const m3 = match([{ id: 'r', loadout: ['rocket_gun'] }, { id: 'z' }]);
+  const r = m3.fighters[0];
+  place(r, 10, 0); place(m3.fighters[1], 22, 9.5); r.rootT = 1;
+  castAt(m3, r, 'rocket_gun', 1, 0);
+  run(m3, 0.3, () => ({ r: {} }));
+  assert.ok(Math.abs(r.x - 10) < 0.01, 'stayed put: ' + r.x);
+});
+
 // ---- all together ----
 test('every power together: 12 bots on random loadouts across seeds — no crash, nobody leaves the room, matches finish, every power gets used', () => {
   assert.equal(A.ABILITIES.filter((a) => !a.ready).length, 0, 'all powers switched on');
@@ -1196,6 +1284,8 @@ test('every power together: 12 bots on random loadouts across seeds — no crash
     assert.equal(m.ended, true, `seed ${seed} finished`);
   }
   const actives = A.ABILITIES.filter((a) => a.kind === 'active').map((a) => a.id);
+  // A power rare in the random kits gets its own short bot match (random kits can miss one).
+  for (const id of actives.filter((x) => !used.has(x))) if (botsUse(id, [], 40) > 0) used.add(id);
   const unused = actives.filter((id) => !used.has(id));
   assert.deepEqual(unused, [], 'bots used every active power');
 });

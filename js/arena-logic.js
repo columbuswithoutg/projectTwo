@@ -673,6 +673,10 @@
     return true;
   }
 
+  // Was f knocked out during this tick? (A hit that KOs an Ultron must not
+  // carry its web / freeze / hex over to his new body.)
+  function koNow(m, f) { return f.koAt === m.t; }
+
   function clearStatuses(f) {
     f.hulk = false; f.blocking = false; f.invis = false; f.phased = false;
     f.size = 'normal'; f.beam = null; f.hex = null; f.dash = null; f.grapple = null; f.chi = null;
@@ -683,6 +687,7 @@
     if (!f.isDecoy && !f.uploaded && has(f, 'ultron_upload') && ABILITY_BY_ID.ultron_upload.ready) {
       // A new body right away; the life is kept (the knock-out still counts for whoever did it).
       f.uploaded = true;
+      f.koAt = m.t;
       f.deaths += 1;
       let by = null;
       if (f.lastHitBy && m.t - f.lastHitT <= C.KILL_CREDIT) {
@@ -697,6 +702,7 @@
       return;
     }
     f.hp = 0;
+    f.koAt = m.t;
     f.alive = false;
     f.stocks -= 1;
     f.deaths += 1;
@@ -848,9 +854,14 @@
     if (f.glider) {
       // Free flight on the glider (no gravity); jump also means up.
       const gy = jumpHeld && my <= 0.5 ? 1 : my;
-      const acc = C.GLIDER.accel * dt * (stunned ? 0.1 : 1);
-      f.vx = approach(f.vx, stunned ? f.vx : mx * C.GLIDER.speed, acc);
-      f.vy = approach(f.vy, stunned ? f.vy : gy * C.GLIDER.speed, acc);
+      if (rooted) { f.vx = 0; f.vy = 0; }
+      else if (stunned) { f.vx = approach(f.vx, 0, 4 * dt); f.vy = approach(f.vy, 0, 4 * dt); }   // knocked about, then hangs
+      else {
+        const acc = C.GLIDER.accel * dt;
+        f.vx = approach(f.vx, mx * C.GLIDER.speed, acc);
+        f.vy = approach(f.vy, gy * C.GLIDER.speed, acc);
+        if (gy < -0.5) f.dropT = Math.max(f.dropT, 0.1);   // flying down sinks through one-way platforms
+      }
     } else f.vy -= C.GRAVITY * dt;
     const fs = flyStats(f);
     f.flying = false;
@@ -895,7 +906,7 @@
     if (f.beam) stepBeam(m, f, dt);
 
     // --- punch ---
-    if (punchPressed && !stunned && !f.beam && !f.chi && f.punchCd <= 0 && f.punchT < 0) {
+    if (punchPressed && !stunned && !f.beam && !f.chi && f.frozenT <= 0 && f.punchCd <= 0 && f.punchT < 0) {
       f.punchT = 0;
       f.punchUp = my > 0.5;
       f.punchHit = [];
@@ -967,7 +978,7 @@
   // ---------- toggles & meters ----------
   function toggleOn(f, id) {
     return (id === 'hulk_rage' && f.hulk) || (id === 'cap_shield' && f.blocking) ||
-      (id === 'sue_invis' && f.invis) || (id === 'vision_phase' && f.phased) ||
+      (id === 'sue_invis' && f.invis && !f.draxInvis) || (id === 'vision_phase' && f.phased) ||
       (id === 'goblin_glider' && f.glider);
   }
   function tickMeters(m, f, dt) {
@@ -986,7 +997,7 @@
     if (id === 'hulk_rage') f.hulk = on;
     else if (id === 'goblin_glider') { f.glider = on; if (on) { f.onGround = false; f.vy = Math.max(f.vy, 2); } }
     else if (id === 'cap_shield') f.blocking = on;
-    else if (id === 'sue_invis') f.invis = on;
+    else if (id === 'sue_invis') { f.invis = on; f.draxInvis = false; }   // switching it on makes it Sue's (with its meter)
     else if (id === 'vision_phase') {
       f.phased = on;
       if (!on) { f.vy = 0; f.dropT = 0.05; }
@@ -1066,7 +1077,7 @@
   function cast(m, f, c) {
     const a = ABILITY_BY_ID[c && c.id];
     if (!a || a.kind !== 'active' || !a.ready || !has(f, a.id)) return false;
-    if (f.hex || f.dash || f.grapple || f.hitstun > 0) return false;
+    if (f.hex || f.dash || f.grapple || f.hitstun > 0 || f.frozenT > 0) return false;
     if (f.phased && a.id !== 'vision_phase') return false;
     if (f.beam) return false;
     if ((f.cds[a.id] || 0) > 0) return false;
@@ -1170,7 +1181,7 @@
       case 'jean_tk': tkPush(m, f, o, ux, uy, a.range); break;
       case 'rocket_gun':
         newProjectile(m, f, 'blaster', o, ux * C.ROCKET.speed, uy * C.ROCKET.speed, { life: a.range / C.ROCKET.speed, r: C.ROCKET.r, reflectable: true });
-        f.vx -= ux * C.ROCKET.recoil;
+        if (f.rootT <= 0 && f.frozenT <= 0) f.vx -= ux * C.ROCKET.recoil;
         if (uy < -0.3 && !f.onGround) f.vy = Math.max(f.vy, 0) - uy * C.ROCKET.recoil;   // shoot down in the air = a boost
         f.momentumT = Math.max(f.momentumT, 0.15);
         break;
@@ -1443,9 +1454,9 @@
     const c0 = center(cur);
     pts.push(c0);
     damage(m, cur, f, C.THOR.dmg, ux * 3, 3, C.THOR.stun, { srcX: o.x });
+    let cc = c0;
     for (let k = 0; k < C.THOR.chains; k++) {
       let next = null, nd = C.THOR.chainRange;
-      const cc = center(cur);
       for (const t of targets(m)) {
         if (t === f || t.owner === f.id || !t.alive || done.indexOf(t.id) !== -1) continue;
         const tc = center(t);
@@ -1454,9 +1465,11 @@
       }
       if (!next) break;
       done.push(next.id);
-      pts.push(center(next));
-      damage(m, next, f, C.THOR.chainDmg, Math.sign(next.x - cur.x) * 2, 2, C.THOR.stun * 0.6, { srcX: cur.x });
+      const nc = center(next);
+      pts.push(nc);
+      damage(m, next, f, C.THOR.chainDmg, Math.sign(nc.x - cc.x) * 2, 2, C.THOR.stun * 0.6, { srcX: cc.x });
       cur = next;
+      cc = nc;
     }
     m.events.push({ type: 'lightning', id: f.id, pts });
     return true;
@@ -1487,7 +1500,7 @@
     if (!hit) return;
     const t = hit.t;
     const r = damage(m, t, f, C.HEX.dmg, 0, 0, 0, { srcX: o.x });
-    if (r === true && t.alive && !t.isDecoy) {
+    if (r === true && t.alive && !t.isDecoy && !koNow(m, t)) {
       t.hex = { by: f.id, ux, uy, t: C.HEX.lift };
       t.beam = null; t.dash = null; t.grapple = null; t.blocking = false;
       m.events.push({ type: 'hexed', id: t.id, by: f.id });
@@ -1503,7 +1516,7 @@
       f.hex = null;
       f.vx = h.ux * C.HEX.fling;
       f.vy = h.uy * C.HEX.fling + 4;
-      f.hitstun = 0.6;
+      f.hitstun = unbreakable(f) ? 0 : 0.6;
       f.flingT = 0.6;
       f.flingBy = h.by;
       f.flingSlammed = false;
@@ -1709,7 +1722,7 @@
     switch (p.kind) {
       case 'web': {
         const r = res(C.WEB.dmg, Math.sign(vx) * 1.2, 0.5, 0.12);
-        if (r === true && t.alive && !t.isDecoy && !unbreakable(t)) { t.rootT = C.WEB.root; t.rootKind = 'web'; m.events.push({ type: 'webbed', id: t.id, by: p.owner, x: t.x, y: t.y + hOf(t) * 0.5 }); }
+        if (r === true && t.alive && !t.isDecoy && !unbreakable(t) && !koNow(m, t)) { t.rootT = C.WEB.root; t.rootKind = 'web'; m.events.push({ type: 'webbed', id: t.id, by: p.owner, x: t.x, y: t.y + hOf(t) * 0.5 }); }
         return r;
       }
       case 'repulsor': return res(C.REPULSOR.dmg, Math.sign(vx) * C.REPULSOR.knock, 2.5, 0.2);
@@ -1739,12 +1752,12 @@
       }
       case 'roots': {
         const r = res(C.ROOTS.dmg, 0, 0, 0.1);
-        if (r === true && t.alive && !t.isDecoy && !unbreakable(t)) { t.rootT = Math.max(t.rootT, C.ROOTS.hold); t.rootKind = 'roots'; t.vx = 0; m.events.push({ type: 'rootGrab', id: t.id, by: p.owner, x: t.x, y: t.y }); }
+        if (r === true && t.alive && !t.isDecoy && !unbreakable(t) && !koNow(m, t)) { t.rootT = Math.max(t.rootT, C.ROOTS.hold); t.rootKind = 'roots'; t.vx = 0; m.events.push({ type: 'rootGrab', id: t.id, by: p.owner, x: t.x, y: t.y }); }
         return r;
       }
       case 'ice': {
         const r = res(C.ICE.dmg, Math.sign(vx) * 1, 0.5, C.ICE.freeze);
-        if (r === true && t.alive && !t.isDecoy && !unbreakable(t)) { t.frozenT = C.ICE.freeze; t.vx = 0; m.events.push({ type: 'frozen', id: t.id, by: p.owner }); }
+        if (r === true && t.alive && !t.isDecoy && !unbreakable(t) && !koNow(m, t)) { t.frozenT = C.ICE.freeze; t.vx = 0; m.events.push({ type: 'frozen', id: t.id, by: p.owner }); }
         return r;
       }
       default: return false;
@@ -1830,7 +1843,13 @@
           if (t.id === p.owner || t.owner === p.owner || !t.alive || t.phased) continue;
           if (p.hit && p.hit.indexOf(t.id) !== -1) continue;
           if (!rectsOverlap({ x: nx - p.r, y: ny - p.r, w: p.r * 2, h: p.r * 2 }, box(t))) continue;
-          if (t.shield > 0 && !t.isDecoy) { done = true; break; }
+          if (t.shield > 0 && !t.isDecoy) {
+            done = true;
+            // Explosives still go off (the shielded one is unhurt; others nearby aren't).
+            if (p.kind === 'pumpkin') { blast(m, owner, nx, ny, C.PUMPKIN.blastR, C.PUMPKIN.dmg); m.events.push({ type: 'pumpkinBoom', x: nx, y: ny, r: C.PUMPKIN.blastR }); }
+            else if (p.kind === 'blaster') blast(m, owner, nx, ny, C.ROCKET.blastR, C.ROCKET.blastDmg);
+            break;
+          }
           p.x = nx; p.y = ny;
           const r = projHit(m, p, t, owner);
           if (r === 'blocked' && p.kind !== 'web' && p.kind !== 'shield' && p.reflectable) {

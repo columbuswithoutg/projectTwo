@@ -320,7 +320,7 @@ const ArenaView = (() => {
       <div class="arena-howto">
         <p><b>Goal:</b> 100 HP per life. Lose all your lives and you’re out — the last fighter standing wins (or whoever has the most lives when time runs out).</p>
         <p><b>Keyboard:</b> A/D move · W or Space jumps (twice to double jump) · S + Space drops through a platform · J or left-click punches (hold W for an upward punch) · Esc opens the menu.</p>
-        <p><b>Powers:</b> hold 1–4 and point with the mouse (an arrow shows the range), then let go. A quick tap aims at the nearest enemy; right-click cancels. Press powers (Hulk, Invisibility, Phase, Decoys, Size Shift) work as soon as you press. Flying powers: hold jump in the air.</p>
+        <p><b>Powers:</b> hold 1–4 and point with the mouse (an arrow shows the range), then let go. A quick tap aims at the nearest enemy; right-click cancels. Some powers do something else on a quick tap (Cap raises his shield, Storm’s gust, Nightcrawler jumps behind someone, Iceman’s ice ramp). Iron Fist charges while you hold and punches when you let go. Press powers (Hulk, Invisibility, Phase, Decoys, Size Shift, Moon Knight, Glider, Thanos’ Snap) work as soon as you press. Flying powers: hold jump in the air.</p>
         <p><b>Phone:</b> stick to move (down + Jump drops, up + Punch punches upward). Press a power button and drag to aim, let go to use it; drag back to the middle to cancel; a quick tap aims for you.</p>
         <p><b>The bulb:</b> with Radar Sense, up-punch the bulb over the top platform to black out the room. It comes back after ${A.C.BULB_DARK} s and can’t be broken again for ${A.C.BULB_LOCK} s.</p>
         <p><b>Lobbies:</b> public ones show for everyone; private ones only for friends of the players in them. Anyone can join any lobby with its room code.</p>
@@ -330,7 +330,8 @@ const ArenaView = (() => {
   // ----- Build your kit: picture tiles (Hero Militia style); a tile opens its full card -----
   // Pictures: assets/arena/powers/<id>.jpg (film / episode stills of the power in use).
   const COST_COLORS = { 1: '#7dd87a', 2: '#7dd87a', 3: '#6ec8ff', 4: '#ffb02e', 5: '#ff7a4a', 6: '#ffd24a' };
-  const kindLabel = (a) => (a.kind !== 'active' ? 'Passive' : a.aim === 'self' ? 'Press' : a.aim === 'point' ? 'Aim a spot' : 'Aimed');
+  const kindLabel = (a) => (a.kind !== 'active' ? 'Passive' : a.charge ? 'Hold to charge' : a.aim === 'self' ? 'Press'
+    : (a.aim === 'point' ? 'Aim a spot' : 'Aimed') + (a.tap === 'alt' ? ' · tap for more' : ''));
   const powerImg = (id) => assetUrl('assets/arena/powers/' + id + '.jpg');
   function renderPowers(el) {
     const A = window.ArenaLogic;
