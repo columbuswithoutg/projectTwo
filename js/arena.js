@@ -381,6 +381,10 @@ const ArenaGame = (() => {
       nightcrawler_bamf: { back: () => { const g = new THREE.Group(); const tail = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.025, 6, 24, Math.PI * 1.2), mat(0x1d2a6e)); tail.position.set(0.18, -0.75, 0); tail.rotation.z = -0.4; g.add(tail); const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.12, 3), mat(0x1d2a6e)); tip.position.set(0.48, -0.55, 0); g.add(tip); return g; } },
       jean_tk: { front: () => { const g = new THREE.Group(); for (const sx of [-1, 1]) { const w = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.02), mat(0xf2b200, { emissive: 0x6a4a00 })); w.position.set(sx * 0.045, 0.02, 0); w.rotation.z = sx * 0.6; g.add(w); } const body = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 6), mat(0xf2b200, { emissive: 0x6a4a00 })); body.rotation.z = Math.PI; body.position.y = -0.03; g.add(body); return g; } },
       iceman_ice: { front: () => { const g = new THREE.Group(); const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), mat(0xbfe9ff, { emissive: 0x3a8ab8, transparent: true, opacity: 0.9 })); c.scale.y = 1.5; g.add(c); return g; } },
+      // step 7, batch 3
+      drax_still: { front: () => { const g = new THREE.Group(); for (const [x, y, r] of [[-0.09, 0.03, 0.5], [0.09, 0.03, -0.5], [0, -0.07, 0]]) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.022, 0.015), mat(0xa8231c)); t.position.set(x, y, 0); t.rotation.z = r; g.add(t); } return g; } },
+      rocket_gun: { back: () => { const g = new THREE.Group(); const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.75, 12), mat(0x5a5f66, { metalness: 0.8, roughness: 0.35 })); barrel.rotation.z = 0.6; g.add(barrel); const box = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.14), mat(0xd86a1a, { metalness: 0.4 })); box.position.set(0.06, -0.05, 0); box.rotation.z = 0.6; g.add(box); return g; } },
+      groot_roots: { head: () => { const g = new THREE.Group(); for (const [x, r] of [[-0.12, 0.5], [0.1, -0.4], [0.02, 0.05]]) { const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.025, 0.22, 6), mat(0x6b4a2b)); tw.position.set(x, 0.33, 0); tw.rotation.z = r; g.add(tw); const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), mat(0x4caf3c)); leaf.scale.set(1, 0.5, 0.7); leaf.position.set(x - Math.sin(r) * 0.11, 0.44, 0); g.add(leaf); } return g; } },
       falcon_wings: { back: () => { const g = new THREE.Group(); for (const sx of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.28), mat(0x8a8f99, { metalness: 0.6, side: THREE.DoubleSide })); w.position.set(sx * 0.5, 0.05, -0.05); w.rotation.z = sx * -0.35; g.add(w); } return g; } },
     };
     function fourBadge(color) {
@@ -785,6 +789,16 @@ const ArenaGame = (() => {
             break;
           case 'iceMelt':
             spark(e.x, e.y, 0xbfe9ff, 1);
+            break;
+          case 'draxHide':
+            if (e.id === localId) { beep(200, 0.25, 'sine', 0.03, 0.6); showBanner('Invisible — stay still', 900); }
+            break;
+          case 'draxShow':
+            if (e.id === localId) beep(330, 0.1, 'triangle', 0.03, 1.4);
+            break;
+          case 'rootGrab':
+            for (let i = 0; i < 4; i++) spark(e.x + (Math.random() - 0.5) * 0.7, e.y + Math.random() * 0.6, i % 2 ? 0x4caf3c : 0x6b4a2b, 0.7);
+            if (e.id === localId || e.by === localId) beep(160, 0.2, 'square', 0.04, 0.7);
             break;
           case 'clubBounce':
             spark(e.x, e.y, 0xff5050, 0.8);
@@ -1207,6 +1221,7 @@ const ArenaGame = (() => {
       repulsor: { color: 0xbff8ff, glow: 0x38d8ff, r: 0.22 },
       fireball: { color: 0xffd27a, glow: 0xff5a10, r: 0.3 },
       dart: { color: 0xfff27a, glow: 0x2f9bff, r: 0.12 },
+      blaster: { color: 0xffe0a0, glow: 0xff4a1a, r: 0.3 },
     };
     function makeProjectile(kind) {
       const g = new THREE.Group();
@@ -1229,6 +1244,18 @@ const ArenaGame = (() => {
         const c = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.7, 10), new THREE.MeshStandardMaterial({ color: 0x9a1016, roughness: 0.35 }));
         c.rotation.z = Math.PI / 2;
         g.add(c);
+      } else if (kind === 'roots') {
+        // A tangle of roots trailing behind the growing tip.
+        const bark = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.9 });
+        for (let i = 0; i < 4; i++) {
+          const r = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 1.4, 6), bark);
+          r.rotation.z = Math.PI / 2 + (i - 1.5) * 0.12;
+          r.position.set(-0.6, -0.25 + i * 0.05, (i - 1.5) * 0.12);
+          g.add(r);
+        }
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.4, 6), bark);
+        tip.rotation.z = -Math.PI / 2; tip.position.set(0.15, -0.2, 0);
+        g.add(tip);
       } else if (kind === 'debris') {
         const mm = new THREE.MeshStandardMaterial({ color: 0x8d939c, metalness: 0.85, roughness: 0.35 });
         const a = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.2), mm);
@@ -1491,6 +1518,7 @@ const ArenaGame = (() => {
 
     const netGeo = new THREE.CylinderGeometry(0.55, 0.7, 1.1, 10, 3, true);
     const netMat = new THREE.MeshBasicMaterial({ color: 0xf4f6ff, wireframe: true, transparent: true, opacity: 0.8 });
+    const rootNetMat = new THREE.MeshBasicMaterial({ color: 0x7a5530, wireframe: true, transparent: true, opacity: 0.95 });
 
     // ---------- camera ----------
     function frameCamera(dt, snap) {
@@ -1596,6 +1624,7 @@ const ArenaGame = (() => {
         // Web net round the legs while rooted.
         if (f.alive && f.rootT > 0) {
           if (!v.net) { v.net = new THREE.Mesh(netGeo, netMat); v.net.position.y = 0.55; v.root.add(v.net); }
+          v.net.material = f.rootKind === 'roots' ? rootNetMat : netMat;
           v.net.visible = true;
           v.net.rotation.y += dt * 0.5;
         } else if (v.net) v.net.visible = false;

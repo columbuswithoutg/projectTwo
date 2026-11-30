@@ -926,6 +926,97 @@ test('Ice: a freeze blast (8, frozen 1 s: no moving / jumping / punching); quick
   assert.ok(botsUse('iceman_ice') > 5);
 });
 
+// ===== step 7, batch 3 (cosmic) =====
+
+// ---- 31. Drax: Stand Still ----
+test('Stand Still: 2 s without moving turns Drax invisible; moving, jumping or punching shows him; bots lose him', () => {
+  ready('drax_still');
+  const m = match([{ id: 'd', loadout: ['drax_still'] }, { id: 'x' }]);
+  const [d, x] = m.fighters;
+  place(d, 5, 0); place(x, 20, 0);
+  run(m, C.DRAX.still - 0.1, () => ({ d: {}, x: {} }));
+  assert.equal(d.invis, false, 'not yet');
+  run(m, 0.2, () => ({ d: {}, x: {} }));
+  assert.equal(d.invis, true, 'invisible after 2 s');
+  assert.equal(A.canSee(m, x, d), false, 'unseen from afar');
+  // Moving shows him.
+  run(m, 0.1, () => ({ d: { mx: 1 }, x: {} }));
+  assert.equal(d.invis, false, 'moving reveals');
+  // Hide again, then a punch reveals and the timer restarts.
+  run(m, C.DRAX.still + 0.3, () => ({ d: {}, x: {} }));
+  assert.equal(d.invis, true);
+  run(m, 0.1, (k) => ({ d: { punch: k === 0 }, x: {} }));
+  assert.equal(d.invis, false, 'punching reveals');
+  run(m, 1, () => ({ d: {}, x: {} }));
+  assert.equal(d.invis, false, 'the 2 s start again');
+  run(m, 1.3, () => ({ d: {}, x: {} }));
+  assert.equal(d.invis, true);
+  // A jump reveals.
+  run(m, 0.05, () => ({ d: { jump: true }, x: {} }));
+  assert.equal(d.invis, false, 'jumping reveals');
+  // Others standing still don't vanish.
+  assert.equal(x.invis, false);
+  botsUse('drax_still', ['spidey_web'], 20);
+});
+
+// ---- 32. Rocket: Big Gun ----
+test('Big Gun: 10 on the target + 8 to others near it, a blast on walls too, recoil pushes Rocket back (a boost when shooting down in the air)', () => {
+  ready('rocket_gun');
+  const m = match([{ id: 'r', loadout: ['rocket_gun'] }, { id: 'a' }, { id: 'b' }]);
+  const [r, a, b] = m.fighters;
+  place(r, 8, 0); place(a, 14, 0); place(b, 15, 0);
+  castAt(m, r, 'rocket_gun', 1, 0.02);
+  assert.ok(r.vx < -3, 'recoil: ' + r.vx);
+  run(m, 0.4, () => ({ r: {}, a: {}, b: {} }));
+  assert.equal(a.hp, C.MAX_HP - C.ROCKET.dmg - 0, 'direct hit 10');
+  assert.equal(b.hp, C.MAX_HP - C.ROCKET.blastDmg, 'splash 8');
+  // Into a wall: still blasts.
+  const m2 = match([{ id: 'r', loadout: ['rocket_gun'] }, { id: 'w' }]);
+  place(m2.fighters[0], 20, 0); place(m2.fighters[1], 25.4, 3.5); m2.fighters[1].onGround = false;
+  castAt(m2, m2.fighters[0], 'rocket_gun', 1, 0.5);
+  let blasted = false;
+  for (let i = 0; i < 40; i++) for (const e of stepEv(m2, {})) if (e.type === 'blast') blasted = true;
+  assert.ok(blasted, 'blast on the wall');
+  // Shooting down in the air lifts Rocket.
+  const m3 = match([{ id: 'r', loadout: ['rocket_gun'] }, { id: 'z' }]);
+  const r3 = m3.fighters[0];
+  place(r3, 10, 5); r3.onGround = false; r3.vy = -4; place(m3.fighters[1], 22, 0);
+  castAt(m3, r3, 'rocket_gun', 0, -1);
+  assert.ok(r3.vy > 3, 'boosted up: ' + r3.vy);
+  assert.ok(botsUse('rocket_gun') > 5);
+});
+
+// ---- 33. Groot: Root Grab ----
+test('Root Grab: roots run left/right along the surface Groot stands on, hold the first enemy 1.5 s (4 damage); stop at the platform edge; not from the air', () => {
+  ready('groot_roots');
+  const m = match([{ id: 'g', loadout: ['groot_roots'] }, { id: 'a' }, { id: 'b' }, { id: 'up' }]);
+  const [g, a, b, up] = m.fighters;
+  place(g, 4, 0); place(a, 9, 0); place(b, 11, 0); place(up, 9, 3); up.onGround = true;
+  castAt(m, g, 'groot_roots', 1, 0.6);   // aimed up-right: still runs along the floor
+  run(m, 0.5, () => ({ g: {}, a: {}, b: {}, up: {} }));
+  assert.equal(a.hp, C.MAX_HP - C.ROOTS.dmg, 'first in the path');
+  assert.ok(a.rootT > 0.9, 'held');
+  assert.equal(b.hp, C.MAX_HP, 'only the first');
+  assert.equal(up.hp, C.MAX_HP, 'not the one on the platform above');
+  const x0 = a.x;
+  run(m, 0.8, () => ({ g: {}, a: { mx: 1, jump: true }, b: {}, up: {} }));
+  assert.ok(Math.abs(a.x - x0) < 0.05 && a.y === 0, 'cannot move or jump while held');
+  // On a platform the roots stop at its edge.
+  const m2 = match([{ id: 'g', loadout: ['groot_roots'] }, { id: 'f' }]);
+  const g2 = m2.fighters[0];
+  place(g2, 6, 3); g2.onGround = true; place(m2.fighters[1], 12, 0);
+  castAt(m2, g2, 'groot_roots', 1, 0);
+  let gone = null;
+  for (let i = 0; i < 60 && gone == null; i++) { stepEv(m2, {}); if (!m2.projectiles.length) gone = i; }
+  assert.equal(m2.fighters[1].hp, C.MAX_HP, 'the floor fighter is not reached');
+  assert.ok(gone != null && gone < 15, 'stopped at the edge (x=8)');
+  // Jumping: fizzles.
+  g2.cds = {}; g2.onGround = false; g2.y = 5;
+  const ev = castAt(m2, g2, 'groot_roots', 1, 0);
+  assert.ok(ev.some((e) => e.type === 'fizzle'));
+  assert.ok(botsUse('groot_roots') > 3);
+});
+
 // ---- all together ----
 test('every power together: 12 bots on random loadouts across seeds — no crash, nobody leaves the room, matches finish, every power gets used', () => {
   assert.equal(A.ABILITIES.filter((a) => !a.ready).length, 0, 'all powers switched on');

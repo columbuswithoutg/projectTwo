@@ -126,6 +126,10 @@
     BAMF: { strike: 12, knock: 6, behind: 0.8, immune: 0.4 },
     TK: { half: 0.62, dmg: 10, knock: 12 },
     ICE: { speed: 20, dmg: 8, freeze: 1, r: 0.24, ledgeW: 3.2, ledgeUp: 1.8, ledgeLife: 6, ledgeAhead: 0.6 },
+    // ----- step 7, batch 3 (cosmic) -----
+    DRAX: { still: 2 },
+    ROCKET: { speed: 22, dmg: 10, blastR: 1.5, blastDmg: 8, recoil: 6, r: 0.3 },
+    ROOTS: { speed: 14, dmg: 4, hold: 1.5, r: 0.3, up: 0.4 },   // up > r: the hitbox must clear the floor
   };
 
   // The room. Rects are { x, y, w, h } with (x, y) the bottom-left corner.
@@ -256,6 +260,15 @@
     { id: 'iceman_ice', hero: 'Iceman', name: 'Ice', kind: 'active', cost: 5, ready: true,
       aim: 'line', range: 10, cooldown: 3, tap: 'alt',
       blurb: 'Aimed: a freeze blast (8 damage, frozen solid for 1 s). Quick tap: an ice ramp in front of you that you can jump up onto; it melts after 6 s.' },
+    // ----- step 7, batch 3: cosmic -----
+    { id: 'drax_still', hero: 'Drax', name: 'Stand Still', kind: 'passive', cost: 2, ready: true,
+      blurb: 'Stand completely still for 2 s and you turn invisible (seen only up close or by radar) until you move, jump or attack.' },
+    { id: 'rocket_gun', hero: 'Rocket', name: 'Big Gun', kind: 'active', cost: 4, ready: true,
+      aim: 'line', range: 12, cooldown: 2.5,
+      blurb: 'A heavy blaster shot: 10 damage plus an 8-damage blast around where it lands. The recoil shoves you back (shoot down in the air for a boost).' },
+    { id: 'groot_roots', hero: 'Groot', name: 'Root Grab', kind: 'active', cost: 3, ready: true,
+      aim: 'line', range: 9, cooldown: 4,
+      blurb: 'Roots race along the floor or platform you stand on, left or right the way you aim: the first enemy standing in their path takes 4 damage and is held in place for 1.5 s.' },
   ];
   const ABILITY_BY_ID = Object.fromEntries(ABILITIES.map((a) => [a.id, a]));
 
@@ -410,6 +423,7 @@
       momentumT: 0,          // after a rocket burst: air steering can't cancel it yet
       chi: null,             // { t } while Iron Fist charges
       frozenT: 0,            // frozen solid (Iceman)
+      stillT: 0, draxInvis: false,   // Drax: time standing still; invisible because of it
       moon: has({ loadout: p.loadout || [] }, 'moon_switch') ? 'moon' : null,   // 'moon' | 'knight'
       bot: null,
     };
@@ -635,7 +649,7 @@
   function clearStatuses(f) {
     f.hulk = false; f.blocking = false; f.invis = false; f.phased = false;
     f.size = 'normal'; f.beam = null; f.hex = null; f.dash = null; f.grapple = null; f.chi = null;
-    f.flingT = 0; f.rootT = 0; f.hitstun = 0; f.kinetic = 0; f.frozenT = 0;
+    f.flingT = 0; f.rootT = 0; f.hitstun = 0; f.kinetic = 0; f.frozenT = 0; f.stillT = 0; f.draxInvis = false;
   }
 
   function knockOut(m, f) {
@@ -866,6 +880,24 @@
       }
       if (f.punchT > C.PUNCH.length) f.punchT = -1;
     }
+    if (has(f, 'drax_still') && !f.isDecoy) stepDrax(m, f, mx, jumpHeld, dt);
+  }
+
+  // Drax: still long enough → invisible; moving, jumping or attacking shows him.
+  function stepDrax(m, f, mx, jumpHeld, dt) {
+    if (f.draxInvis && !f.invis) { f.draxInvis = false; f.stillT = 0; }   // an attack ended it
+    const still = f.onGround && Math.abs(f.vx) < 0.05 && Math.abs(f.vy) < 0.05 && Math.abs(mx) < 0.2 &&
+      !jumpHeld && f.punchT < 0 && !f.beam && !f.chi;
+    if (!still) {
+      f.stillT = 0;
+      if (f.draxInvis) { f.invis = false; f.draxInvis = false; m.events.push({ type: 'draxShow', id: f.id }); }
+      return;
+    }
+    f.stillT += dt;
+    if (f.stillT >= C.DRAX.still && !f.invis) {
+      f.invis = true; f.draxInvis = true;
+      m.events.push({ type: 'draxHide', id: f.id, x: f.x, y: f.y + hOf(f) / 2 });
+    }
   }
 
   // ---------- toggles & meters ----------
@@ -1064,6 +1096,19 @@
         break;
       }
       case 'jean_tk': tkPush(m, f, o, ux, uy, a.range); break;
+      case 'rocket_gun':
+        newProjectile(m, f, 'blaster', o, ux * C.ROCKET.speed, uy * C.ROCKET.speed, { life: a.range / C.ROCKET.speed, r: C.ROCKET.r, reflectable: true });
+        f.vx -= ux * C.ROCKET.recoil;
+        if (uy < -0.3 && !f.onGround) f.vy = Math.max(f.vy, 0) - uy * C.ROCKET.recoil;   // shoot down in the air = a boost
+        f.momentumT = Math.max(f.momentumT, 0.15);
+        break;
+      case 'groot_roots': {
+        if (!f.onGround) { ok = false; break; }
+        const dir = Math.abs(ux) > 0.05 ? Math.sign(ux) : f.facing;
+        f.facing = dir;
+        newProjectile(m, f, 'roots', { x: f.x + dir * 0.3, y: f.y + C.ROOTS.up }, dir * C.ROOTS.speed, 0, { life: a.range / C.ROOTS.speed, r: C.ROOTS.r, surfY: f.y });
+        break;
+      }
       case 'iceman_ice':
         newProjectile(m, f, 'ice', o, ux * C.ICE.speed, uy * C.ICE.speed, { life: a.range / C.ICE.speed, r: C.ICE.r, reflectable: true });
         break;
@@ -1116,6 +1161,12 @@
     f.cds[id] = a.cooldown;
     m.events.push({ type: 'cast', id: f.id, ability: id, ax: f.facing, ay: 0 });
     return true;
+  }
+
+  // Is there floor or a platform top at (x, y)?
+  function surfaceAt(x, y) {
+    if (y <= 1e-6) return x > 0 && x < ROOM.w;
+    return thins().some((p) => Math.abs(p.y - y) < 1e-3 && x >= p.x && x <= p.x + p.w);
   }
 
   // A point kept inside the room, `pad` from the walls / floor / ceiling.
@@ -1547,7 +1598,7 @@
     switch (p.kind) {
       case 'web': {
         const r = res(C.WEB.dmg, Math.sign(vx) * 1.2, 0.5, 0.12);
-        if (r === true && t.alive && !t.isDecoy && !unbreakable(t)) { t.rootT = C.WEB.root; m.events.push({ type: 'webbed', id: t.id, by: p.owner, x: t.x, y: t.y + hOf(t) * 0.5 }); }
+        if (r === true && t.alive && !t.isDecoy && !unbreakable(t)) { t.rootT = C.WEB.root; t.rootKind = 'web'; m.events.push({ type: 'webbed', id: t.id, by: p.owner, x: t.x, y: t.y + hOf(t) * 0.5 }); }
         return r;
       }
       case 'repulsor': return res(C.REPULSOR.dmg, Math.sign(vx) * C.REPULSOR.knock, 2.5, 0.2);
@@ -1566,6 +1617,16 @@
       case 'shield': return res(C.SHIELD.dmg, Math.sign(vx) * 5, 3, 0.3);
       case 'club': return res(C.CLUB.dmg, Math.sign(vx) * 3.5, 2.5, 0.2);
       case 'debris': return res(C.DEBRIS.dmg, Math.sign(vx) * 3, 2, 0.15);
+      case 'blaster': {
+        const r = res(C.ROCKET.dmg, Math.sign(vx) * 4, 2.5, 0.2);
+        if (r === true) blast(m, owner, p.x, p.y, C.ROCKET.blastR, C.ROCKET.blastDmg, t.id);
+        return r;
+      }
+      case 'roots': {
+        const r = res(C.ROOTS.dmg, 0, 0, 0.1);
+        if (r === true && t.alive && !t.isDecoy && !unbreakable(t)) { t.rootT = Math.max(t.rootT, C.ROOTS.hold); t.rootKind = 'roots'; t.vx = 0; m.events.push({ type: 'rootGrab', id: t.id, by: p.owner, x: t.x, y: t.y }); }
+        return r;
+      }
       case 'ice': {
         const r = res(C.ICE.dmg, Math.sign(vx) * 1, 0.5, C.ICE.freeze);
         if (r === true && t.alive && !t.isDecoy && !unbreakable(t)) { t.frozenT = C.ICE.freeze; t.vx = 0; m.events.push({ type: 'frozen', id: t.id, by: p.owner }); }
@@ -1598,6 +1659,7 @@
       let ny = p.y + p.vy * dt;
       let done = p.life <= 0;
       if (done && p.kind === 'shield') { p.returning = true; keep.push(p); continue; }
+      if (!done && p.kind === 'roots' && !surfaceAt(nx, p.surfY)) { done = true; m.events.push({ type: 'projWall', kind: p.kind, x: p.x, y: p.y }); }
       // Walls, floor and ceiling (thin platforms don't stop shots).
       const pr = { x: nx - p.r, y: ny - p.r, w: p.r * 2, h: p.r * 2 };
       if (!done) for (const r of ROOM.solids) {
@@ -1616,6 +1678,7 @@
         } else {
           done = true;
           if (p.kind === 'arrow' || p.kind === 'fireball') blast(m, owner, nx, ny, p.kind === 'arrow' ? C.ARROW.blastR : C.FIREBALL.blastR, p.kind === 'arrow' ? C.ARROW.blastDmg : C.FIREBALL.blastDmg);
+          if (p.kind === 'blaster') blast(m, owner, nx, ny, C.ROCKET.blastR, C.ROCKET.blastDmg);
           m.events.push({ type: 'projWall', kind: p.kind, x: nx, y: ny });
         }
         break;
@@ -1781,7 +1844,7 @@
 
   // Powers a bot fires at an enemy in range (the rest have their own rules below).
   const BOT_ATTACKS = ['spidey_web', 'thor_mjolnir', 'cm_beam', 'wanda_hex', 'ironman_suit', 'panther_dash',
-    'cap_shield', 'hawkeye_arrow', 'torch_flame', 'reed_stretch', 'widow_bite', 'falcon_wings', 'dd_club', 'cyclops_optic', 'magneto_metal', 'jean_tk', 'iceman_ice'];
+    'cap_shield', 'hawkeye_arrow', 'torch_flame', 'reed_stretch', 'widow_bite', 'falcon_wings', 'dd_club', 'cyclops_optic', 'magneto_metal', 'jean_tk', 'iceman_ice', 'rocket_gun'];
 
   function botPower(m, f, sk, bs, dt, out) {
     if (bs.goalBulb) return;
@@ -1854,6 +1917,9 @@
         if (tg && tg.d > 2) { out.cast = { id, alt: true }; return; }
         const dx = bs.goalX - f.x, dy = bs.goalY - f.y;
         if (!tg && Math.hypot(dx, dy) > 7 && m.rng() < 0.3) { out.cast = { id, ax: dx, ay: dy + 1 }; return; }
+      } else if (id === 'groot_roots') {
+        const tg = near(a.range);
+        if (tg && f.onGround && tg.t.onGround && Math.abs(tg.t.y - f.y) < 0.05) { out.cast = { id, ax: Math.sign(tg.dx) || f.facing, ay: 0 }; return; }
       } else if (id === 'ironfist_chi') {
         if (!f.chi && near(4.5)) { bs.chiHold = 0.3 + m.rng() * 1.2; out.cast = { id, charge: true }; return; }
       } else if (id === 'moon_switch') {

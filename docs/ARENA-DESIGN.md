@@ -142,6 +142,13 @@ Dropped as "just a projectile": Strange's bolts, Star-Lord's guns, Iron Man/Loki
   shield home; Iceman's "ramp" is a 3.2 m ice ledge a jump up in front of him (one at a time, melts after
   6 s; anyone can stand on it); frozen = can't move, jump, punch or cast for 1 s, and Luke Cage can't be
   frozen. Next: batch 3 (Drax, Rocket, Groot).
+- 2026-11-30 (step 7, batch 3): Drax, Rocket and Groot built one at a time (powers 31–33), with bots, costume
+  pieces, effects and picture cards. Details settled while building: Drax's stand-still invisibility is the same
+  invisibility as Sue's (seen up close or by radar; homing shots and bots lose him) and moving, jumping or
+  attacking ends it, restarting the 2 s; Rocket's recoil is a 6 m/s shove, and shooting down while airborne
+  gives a lift; Groot's roots always run left or right along the floor / platform he stands on (aiming up or
+  down only picks the side), stop at the platform's edge, can't be cast in the air, and a held fighter shows a
+  bark-coloured cage (Luke Cage can't be held). Next: batch 4 (villains).
 
 ## Step 7 — new heroes (Q&A 2026-11-30, all decided up front)
 Built batch by batch, one power at a time: rules + its own test → switched on → costume/effects →

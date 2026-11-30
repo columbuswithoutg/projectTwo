@@ -40,3 +40,6 @@ an independent reviewer). To change one, replace the file (same name) and bump
 | nightcrawler_bamf | Nightcrawler05-X2.png | X2: X-Men United (X-Men Movies Wiki) |
 | jean_tk | Jean_Grey_rebuilding_the_X-Mansion_(Apocalypse_-_1983).png | X-Men: Apocalypse (X-Men Movies Wiki) |
 | iceman_ice | Iceman_freezes_Pyro's_hands.png | X-Men: The Last Stand (X-Men Movies Wiki) |
+| drax_still | Drax_-_Invisible.png | Avengers: Infinity War |
+| rocket_gun | Rocketakingaim.png | Guardians of the Galaxy |
+| groot_roots | Groot_root_generation.png | Avengers: Infinity War |

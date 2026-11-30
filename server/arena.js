@@ -102,7 +102,7 @@ function packFighter(f) {
     onGround: f.onGround, wall: f.wall, flying: !!f.flying, momentumT: R(f.momentumT),
     hulk: f.hulk, blocking: f.blocking, invis: f.invis, phased: f.phased, size: f.size,
     shieldOut: f.shieldOut, stretchT: R(f.stretchT), fuel: R(f.fuel),
-    chi: f.chi ? R(f.chi.t) : 0, moon: f.moon, frozenT: R(f.frozenT || 0),
+    chi: f.chi ? R(f.chi.t) : 0, moon: f.moon, frozenT: R(f.frozenT || 0), rootKind: f.rootKind || null,
     kills: f.kills, deaths: f.deaths, dmgDealt: Math.round(f.dmgDealt), isBot: f.isBot,
     cds: {}, meters: {},
   };
