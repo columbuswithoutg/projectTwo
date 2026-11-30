@@ -111,6 +111,12 @@
     BOOTS: { speed: 14, momentum: 0.35 },
     ANT: { tiny: 0.5, giant: 1.6, tinySpeed: 1.35, tinyPunch: 0.7, giantSpeed: 0.85, giantTake: 0.5, stompR: 2.2, stompDmg: 16 },
     REDWING: { speed: 12, dmg: 7, turn: 3, cone: 1.6, r: 0.25 },
+    // ----- step 7, batch 1 (street) -----
+    CLUB: { speed: 19, dmg: 8, bounces: 1, r: 0.22, life: 1.4 },
+    // Iron Fist: charge while the button is held (slowed), release to punch.
+    CHI: { maxT: 1.5, minDmg: 10, maxDmg: 30, minKnock: 6, maxKnock: 18, reach: 1.9, width: 0.8, slow: 0.45, autoRelease: 3, lunge: 5, hitstun: 0.35, cancelCd: 1 },
+    CAGE: { projMul: 0.5 },
+    MOON: { punchMul: 1.4, takeMul: 0.8, knightSpeed: 1.25 },
   };
 
   // The room. Rects are { x, y, w, h } with (x, y) the bottom-left corner.
@@ -210,6 +216,18 @@
     { id: 'falcon_wings', hero: 'Falcon', name: 'Wings + Redwing', kind: 'active', cost: 3, ready: true,
       aim: 'line', range: 9, cooldown: 3,
       blurb: 'Redwing drone shots that chase enemies (7 damage). Wings: hold jump while falling to glide, plus a short flight.' },
+    // ----- step 7, batch 1: street -----
+    { id: 'dd_club', hero: 'Daredevil', name: 'Billy Club', kind: 'active', cost: 2, ready: true,
+      aim: 'line', range: 11, cooldown: 2.5,
+      blurb: 'Throw the club: 8 damage per hit. It flies through enemies and ricochets off one wall, so it can hit the same fighter on the way back.' },
+    { id: 'ironfist_chi', hero: 'Iron Fist', name: 'Chi Punch', kind: 'active', cost: 4, ready: true,
+      aim: 'line', range: 1.9, cooldown: 3, charge: true,
+      blurb: 'Hold to charge (up to 1.5 s, your fist glows gold, you move slower), release to punch the way you aim: 10 to 30 damage and huge knockback. Breaks a raised shield. A hit while charging stops it.' },
+    { id: 'cage_skin', hero: 'Luke Cage', name: 'Unbreakable', kind: 'passive', cost: 4, ready: true,
+      blurb: 'Shots and blasts do half damage, and nothing can stun, web or root you. Punches still hurt.' },
+    { id: 'moon_switch', hero: 'Moon Knight', name: 'Switch', kind: 'active', cost: 3, ready: true,
+      aim: 'self', cooldown: 1.5,
+      blurb: 'Swap between two forms. Moon Knight: punches 40% harder and takes 20% less damage. Mr. Knight: 25% faster with an extra air jump.' },
   ];
   const ABILITY_BY_ID = Object.fromEntries(ABILITIES.map((a) => [a.id, a]));
 
@@ -358,6 +376,8 @@
       portalT: 0,            // immune to portals for this long
       stretchT: 0, stretchUx: 0, stretchUy: 0, stretchLen: 0,   // for drawing Reed's arm
       momentumT: 0,          // after a rocket burst: air steering can't cancel it yet
+      chi: null,             // { t } while Iron Fist charges
+      moon: has({ loadout: p.loadout || [] }, 'moon_switch') ? 'moon' : null,   // 'moon' | 'knight'
       bot: null,
     };
     for (const id in C.METER) if (has(f, id)) f.meters[id] = 1;
@@ -418,8 +438,14 @@
     if (f.size === 'tiny') s *= C.ANT.tinySpeed;
     if (f.size === 'giant') s *= C.ANT.giantSpeed;
     if (f.blocking) s *= C.SHIELD.blockSpeed;
+    if (f.moon === 'knight') s *= C.MOON.knightSpeed;
+    if (f.chi) s *= C.CHI.slow;
     return s;
   }
+  // Air jumps a fighter gets back on landing (Mr. Knight has an extra one).
+  function airJumpsOf(f) { return f.moon === 'knight' ? 2 : 1; }
+  // Luke Cage can't be stunned, webbed or rooted (punches still make him flinch).
+  function unbreakable(f) { return !f.isDecoy && has(f, 'cage_skin') && ABILITY_BY_ID.cage_skin.ready; }
   function flyStats(f) {
     let best = null;
     for (const id in C.FLY) {
@@ -546,6 +572,10 @@
     let mul = 1, kmul = 1;
     if (target.hulk) { mul *= C.HULK.takeMul; kmul *= C.HULK.knockTakeMul; }
     if (target.size === 'giant') { mul *= C.ANT.giantTake; kmul *= 0.4; }
+    if (target.moon === 'moon') mul *= C.MOON.takeMul;
+    const cage = unbreakable(target);
+    if (cage && o.proj) mul *= C.CAGE.projMul;
+    if (cage && !o.punch) stun = 0;
     const d = dmg * mul;
     target.hp -= d;
     target.vx = kx * kmul;
@@ -555,6 +585,7 @@
     target.punchT = -1;
     target.beam = null;
     target.grapple = null;
+    if (target.chi) { target.chi = null; target.cds.ironfist_chi = Math.max(target.cds.ironfist_chi || 0, C.CHI.cancelCd); m.events.push({ type: 'chiLost', id: target.id }); }
     if (has(target, 'panther_dash')) target.kinetic = Math.min(C.DASH.kineticMax, target.kinetic + d * C.DASH.kineticShare);
     if (attacker) {
       target.lastHitBy = attacker.id;
@@ -568,7 +599,7 @@
 
   function clearStatuses(f) {
     f.hulk = false; f.blocking = false; f.invis = false; f.phased = false;
-    f.size = 'normal'; f.beam = null; f.hex = null; f.dash = null; f.grapple = null;
+    f.size = 'normal'; f.beam = null; f.hex = null; f.dash = null; f.grapple = null; f.chi = null;
     f.flingT = 0; f.rootT = 0; f.hitstun = 0; f.kinetic = 0;
   }
 
@@ -614,7 +645,7 @@
     f.alive = true;
     f.shield = C.SPAWN_SHIELD;
     clearStatuses(f);
-    f.airJumps = 1;
+    f.airJumps = airJumpsOf(f);
     f.onGround = true;
     f.lastHitBy = null;
     for (const id in f.meters) f.meters[id] = 1;
@@ -698,7 +729,7 @@
 
     // --- jumps ---
     if (jumpPressed && !stunned && !rooted) f.jumpBuf = C.JUMP_BUFFER;
-    if (f.onGround) { f.groundT = 0; f.airJumps = 1; } else f.groundT += dt;
+    if (f.onGround) { f.groundT = 0; f.airJumps = airJumpsOf(f); } else f.groundT += dt;
     let jumpedNow = false;
     if (f.jumpBuf > 0 && !stunned && !rooted) {
       if (down && onThin(f)) {
@@ -712,7 +743,7 @@
         m.events.push({ type: 'jump', id: f.id, air: false });
       } else if (f.wall !== 0) {
         f.vy = C.WALL_JUMP_VY; f.vx = -f.wall * C.WALL_JUMP_VX; f.facing = -f.wall;
-        f.wall = 0; f.airJumps = 1; f.jumpBuf = 0; jumpedNow = true;
+        f.wall = 0; f.airJumps = airJumpsOf(f); f.jumpBuf = 0; jumpedNow = true;
         m.events.push({ type: 'jump', id: f.id, air: true, wall: true });
       } else if (f.airJumps > 0 && jumpPressed) {
         f.vy = C.DOUBLE_JUMP_V; f.airJumps -= 1; f.jumpBuf = 0; jumpedNow = true;
@@ -756,11 +787,15 @@
     clampInRoom(f);   // safety net: nothing ever ends a tick outside the room
 
     // --- powers (aimed casts) ---
+    if (f.chi) {
+      f.chi.t += dt;
+      if (f.chi.t >= C.CHI.autoRelease) cast(m, f, { id: 'ironfist_chi', ax: f.facing, ay: 0 });
+    }
     if (i.cast && !stunned) cast(m, f, i.cast);
     if (f.beam) stepBeam(m, f, dt);
 
     // --- punch ---
-    if (punchPressed && !stunned && !f.beam && f.punchCd <= 0 && f.punchT < 0) {
+    if (punchPressed && !stunned && !f.beam && !f.chi && f.punchCd <= 0 && f.punchT < 0) {
       f.punchT = 0;
       f.punchUp = my > 0.5;
       f.punchHit = [];
@@ -779,12 +814,13 @@
         let dmgMul = 1, kMul = 1;
         if (f.hulk) { dmgMul = C.HULK.punchMul; kMul = C.HULK.knockMul; }
         if (f.size === 'tiny') dmgMul *= C.ANT.tinyPunch;
+        if (f.moon === 'moon') dmgMul *= C.MOON.punchMul;
         for (const o of targets(m)) {
           if (o === f || o.owner === f.id || !o.alive || f.punchHit.indexOf(o.id) !== -1) continue;
           if (!rectsOverlap(pb, box(o))) continue;
           f.punchHit.push(o.id);
-          if (f.punchUp) damage(m, o, f, C.UPPUNCH.dmg * dmgMul, f.facing * C.UPPUNCH.knockX * kMul, C.UPPUNCH.knockY * kMul, C.PUNCH.hitstun);
-          else damage(m, o, f, C.PUNCH.dmg * dmgMul, f.facing * C.PUNCH.knockX * kMul, C.PUNCH.knockY * kMul, C.PUNCH.hitstun);
+          if (f.punchUp) damage(m, o, f, C.UPPUNCH.dmg * dmgMul, f.facing * C.UPPUNCH.knockX * kMul, C.UPPUNCH.knockY * kMul, C.PUNCH.hitstun, { punch: true });
+          else damage(m, o, f, C.PUNCH.dmg * dmgMul, f.facing * C.PUNCH.knockX * kMul, C.PUNCH.knockY * kMul, C.PUNCH.hitstun, { punch: true });
         }
         if (f.punchHit.indexOf('bulb') === -1) {
           const b = ROOM.bulb;
@@ -899,6 +935,16 @@
     if (f.phased && a.id !== 'vision_phase') return false;
     if (f.beam) return false;
     if ((f.cds[a.id] || 0) > 0) return false;
+    // Charge powers (Iron Fist): { charge: true } starts charging; the aimed /
+    // quick release then lets it go with whatever was stored.
+    if (a.charge && c.charge) {
+      if (f.chi) return false;
+      f.chi = { t: 0 };
+      f.punchT = -1;
+      f.blocking = false;
+      m.events.push({ type: 'chiCharge', id: f.id });
+      return true;
+    }
 
     // Toggles and self powers.
     if (a.aim === 'self' || (a.tap === 'alt' && c.alt)) return castSelf(m, f, a);
@@ -953,10 +999,14 @@
         f.vx = ux * C.BOOTS.speed;
         f.vy = uy * C.BOOTS.speed;
         f.onGround = false;
-        f.airJumps = 1;
+        f.airJumps = airJumpsOf(f);
         f.momentumT = C.BOOTS.momentum;
         f.dropT = uy < -0.5 ? C.DROP_TIME : f.dropT;
         break;
+      case 'dd_club':
+        newProjectile(m, f, 'club', o, ux * C.CLUB.speed, uy * C.CLUB.speed, { life: C.CLUB.life, r: C.CLUB.r, bounces: C.CLUB.bounces, hit: [], reflectable: true });
+        break;
+      case 'ironfist_chi': chiPunch(m, f, o, ux, uy); break;
       case 'falcon_wings':
         newProjectile(m, f, 'redwing', o, ux * C.REDWING.speed, uy * C.REDWING.speed, { life: (a.range * 1.5) / C.REDWING.speed, r: C.REDWING.r, homing: { turn: C.REDWING.turn, cone: C.REDWING.cone, speed: C.REDWING.speed }, reflectable: true });
         break;
@@ -990,6 +1040,11 @@
     if (id === 'loki_decoys') {
       for (let k = 0; k < C.DECOY.count; k++) spawnDecoy(m, f, k);
       f.invis = false;
+    } else if (id === 'moon_switch') {
+      f.moon = f.moon === 'knight' ? 'moon' : 'knight';
+      if (f.moon === 'moon') f.airJumps = Math.min(f.airJumps, 1);
+      else if (!f.onGround) f.airJumps += 1;
+      m.events.push({ type: 'moonSwitch', id: f.id, form: f.moon });
     } else if (id === 'antman_size') {
       const next = f.size === 'normal' ? 'tiny' : f.size === 'tiny' ? 'giant' : 'normal';
       if (next === 'giant' && (f.meters.antman_size || 0) < C.METER.antman_size.min) {
@@ -1001,6 +1056,28 @@
     f.cds[id] = a.cooldown;
     m.events.push({ type: 'cast', id: f.id, ability: id, ax: f.facing, ay: 0 });
     return true;
+  }
+
+  // Iron Fist: let the stored chi go along the aim. Damage and knockback grow
+  // with the charge; a raised shield breaks (and the hit lands anyway).
+  function chiPunch(m, f, o, ux, uy) {
+    const k = clamp((f.chi ? f.chi.t : 0) / C.CHI.maxT, 0, 1);
+    f.chi = null;
+    const s = scaleOf(f);
+    const reach = C.CHI.reach * s;
+    const hit = rayHit(m, f, o.x, o.y, ux, uy, reach, C.CHI.width * s);
+    f.vx += ux * C.CHI.lunge * k;
+    m.events.push({ type: 'chi', id: f.id, x: o.x, y: o.y, ux, uy, k, len: hit ? hit.d : reach, hit: !!hit });
+    if (!hit) return;
+    const t = hit.t;
+    if (t.blocking && blockedFrom(t, f.x)) {
+      t.blocking = false;
+      if (t.meters.cap_shield != null) t.meters.cap_shield = 0;
+      m.events.push({ type: 'shieldBreak', id: t.id, by: f.id, x: t.x + t.facing * 0.5, y: t.y + hOf(t) * 0.6 });
+    }
+    const dmg = C.CHI.minDmg + (C.CHI.maxDmg - C.CHI.minDmg) * k;
+    const kb = C.CHI.minKnock + (C.CHI.maxKnock - C.CHI.minKnock) * k;
+    damage(m, t, f, dmg, ux * kb, Math.max(uy * kb, 3 + 4 * k), C.CHI.hitstun, { noBlock: true, punch: true });
   }
 
   // Thor: lightning to the first enemy along the aim, then chains.
@@ -1218,12 +1295,12 @@
         f.y = g.thin.y;
         f.vx = 0; f.vy = 0;
         f.onGround = true;
-        f.airJumps = 1;
+        f.airJumps = airJumpsOf(f);
         m.events.push({ type: 'grappleEnd', id: f.id, climbed: true });
         return;
       }
       f.vx *= 0.4; f.vy = Math.max(f.vy * 0.4, 2);
-      f.airJumps = 1;
+      f.airJumps = airJumpsOf(f);
       m.events.push({ type: 'grappleEnd', id: f.id });
       return;
     }
@@ -1231,7 +1308,7 @@
     f.vy = (dy / d) * C.GRAPPLE.speed;
     moveX(f, f.vx * dt);
     moveY(f, f.vy * dt, f.vy > 0);
-    if (f.wallHit && d < 1.5) { f.grapple = null; f.vx = 0; f.vy = 2; f.airJumps = 1; m.events.push({ type: 'grappleEnd', id: f.id }); }
+    if (f.wallHit && d < 1.5) { f.grapple = null; f.vx = 0; f.vy = 2; f.airJumps = airJumpsOf(f); m.events.push({ type: 'grappleEnd', id: f.id }); }
   }
 
   // Giant Ant-Man: a punch on the ground is a stomp round the feet.
@@ -1273,18 +1350,18 @@
       const c = center(t);
       const d = Math.hypot(c.x - x, c.y - y);
       if (d > r + hwOf(t)) continue;
-      damage(m, t, owner, dmg, Math.sign(c.x - x || 1) * 3, 3, 0.15, { srcX: x });
+      damage(m, t, owner, dmg, Math.sign(c.x - x || 1) * 3, 3, 0.15, { srcX: x, proj: true });
     }
     m.events.push({ type: 'blast', x, y, r });
   }
 
   function projHit(m, p, t, owner) {
     const vx = p.vx;
-    const res = (dmg, kx, ky, stun) => damage(m, t, owner, dmg, kx, ky, stun, { vx, srcX: p.x });
+    const res = (dmg, kx, ky, stun) => damage(m, t, owner, dmg, kx, ky, stun, { vx, srcX: p.x, proj: true });
     switch (p.kind) {
       case 'web': {
         const r = res(C.WEB.dmg, Math.sign(vx) * 1.2, 0.5, 0.12);
-        if (r === true && t.alive && !t.isDecoy) { t.rootT = C.WEB.root; m.events.push({ type: 'webbed', id: t.id, by: p.owner, x: t.x, y: t.y + hOf(t) * 0.5 }); }
+        if (r === true && t.alive && !t.isDecoy && !unbreakable(t)) { t.rootT = C.WEB.root; m.events.push({ type: 'webbed', id: t.id, by: p.owner, x: t.x, y: t.y + hOf(t) * 0.5 }); }
         return r;
       }
       case 'repulsor': return res(C.REPULSOR.dmg, Math.sign(vx) * C.REPULSOR.knock, 2.5, 0.2);
@@ -1301,6 +1378,7 @@
       case 'dart': return res(C.BITE.dmg, Math.sign(vx) * 0.5, 0.5, C.BITE.stun);
       case 'redwing': return res(C.REDWING.dmg, Math.sign(vx) * 2, 1.5, 0.15);
       case 'shield': return res(C.SHIELD.dmg, Math.sign(vx) * 5, 3, 0.3);
+      case 'club': return res(C.CLUB.dmg, Math.sign(vx) * 3.5, 2.5, 0.2);
       default: return false;
     }
   }
@@ -1332,14 +1410,15 @@
       const pr = { x: nx - p.r, y: ny - p.r, w: p.r * 2, h: p.r * 2 };
       if (!done) for (const r of ROOM.solids) {
         if (!rectsOverlap(pr, r)) continue;
-        if (p.kind === 'shield' && p.bounces > 0) {
+        if ((p.kind === 'shield' || p.kind === 'club') && p.bounces > 0) {
           p.bounces -= 1;
+          if (p.kind === 'club') p.hit = [];   // the ricochet can hit the same fighter again
           // Reflect off the face it came through.
           const fromX = p.x + p.r <= r.x || p.x - p.r >= r.x + r.w;
           if (fromX) p.vx = -p.vx; else p.vy = -p.vy;
           nx = p.x; ny = p.y;
           // (p.hit is kept: one throw hits each fighter once, bounce or not.)
-          m.events.push({ type: 'shieldBounce', x: p.x, y: p.y });
+          m.events.push({ type: p.kind === 'club' ? 'clubBounce' : 'shieldBounce', x: p.x, y: p.y });
         } else if (p.kind === 'shield') {
           p.returning = true; nx = p.x; ny = p.y;
         } else {
@@ -1367,7 +1446,7 @@
             nx = p.x + p.vx * dt; ny = p.y + p.vy * dt;
             break;
           }
-          if (p.kind === 'shield') { p.hit.push(t.id); continue; }   // the shield flies on through
+          if (p.kind === 'shield' || p.kind === 'club') { p.hit.push(t.id); continue; }   // the shield / club flies on through
           done = true;
           break;
         }
@@ -1387,6 +1466,7 @@
     if (f.grapple) return 'grapple';
     if (f.phased) return 'phase';
     if (f.beam) return 'beam';
+    if (f.chi) return 'charge';
     if (f.hitstun > 0) return 'hurt';
     if (f.punchT >= 0) return f.punchUp ? 'uppunch' : 'punch';
     if (f.wall !== 0) return 'wallslide';
@@ -1477,7 +1557,7 @@
 
   // Powers a bot fires at an enemy in range (the rest have their own rules below).
   const BOT_ATTACKS = ['spidey_web', 'thor_mjolnir', 'cm_beam', 'wanda_hex', 'ironman_suit', 'panther_dash',
-    'cap_shield', 'hawkeye_arrow', 'torch_flame', 'reed_stretch', 'widow_bite', 'falcon_wings'];
+    'cap_shield', 'hawkeye_arrow', 'torch_flame', 'reed_stretch', 'widow_bite', 'falcon_wings', 'dd_club'];
 
   function botPower(m, f, sk, bs, dt, out) {
     if (bs.goalBulb) return;
@@ -1493,6 +1573,16 @@
       }
       return best;
     };
+    // Iron Fist: once charging, let go when someone is in reach or the
+    // planned charge is full (this skips the random gate below).
+    if (f.chi) {
+      const tg = near(C.CHI.reach * scaleOf(f) + 0.4);
+      if (tg && (f.chi.t >= bs.chiHold || tg.d < 1.2)) {
+        const ang = Math.atan2(tg.dy, tg.dx) + (m.rng() - 0.5) * sk.aimSlop * 0.3;
+        out.cast = { id: 'ironfist_chi', ax: Math.cos(ang), ay: Math.sin(ang) };
+      } else if (f.chi.t >= C.CHI.maxT + 0.6) out.cast = { id: 'ironfist_chi', ax: f.facing, ay: 0 };
+      if (out.cast) return;
+    }
     for (const id of activesOf(f)) {
       const a = ABILITY_BY_ID[id];
       if (!a.ready || (f.cds[id] || 0) > 0) continue;
@@ -1524,6 +1614,12 @@
         if (f.phased && !near(4)) { out.cast = { id }; return; }
       } else if (id === 'loki_decoys') {
         if (near(6)) { out.cast = { id }; return; }
+      } else if (id === 'ironfist_chi') {
+        if (!f.chi && near(4.5)) { bs.chiHold = 0.3 + m.rng() * 1.2; out.cast = { id, charge: true }; return; }
+      } else if (id === 'moon_switch') {
+        // Moon Knight up close (harder punches), Mr. Knight to chase or climb.
+        const want = near(3) ? 'moon' : 'knight';
+        if (f.moon !== want && m.rng() < 0.4) { out.cast = { id }; return; }
       } else if (id === 'antman_size') {
         const tg = near(3);
         const want = tg ? 'giant' : 'tiny';

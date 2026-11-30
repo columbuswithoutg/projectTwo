@@ -158,6 +158,8 @@ test('a match: start needs 2 fighters, inputs move my fighter, snapshots stream,
   b.call('arena:input', { mx: 99, cast: { id: 'nope' }, punch: 'yes' });
   const clean = w.arena.cleanInput({ mx: 99, cast: { id: 'nope' }, punch: 'yes' });
   assert.deepEqual([clean.mx, clean.cast, clean.punch], [1, undefined, false]);
+  // Iron Fist's charge start passes through as just { id, charge }.
+  assert.deepEqual(w.arena.cleanInput({ cast: { id: 'ironfist_chi', charge: true, ax: 5 } }).cast, { id: 'ironfist_chi', charge: true });
   // Drop → bot; resume → back.
   b.drop();
   assert.equal(ben.isBot, true);

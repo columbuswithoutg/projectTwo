@@ -611,6 +611,139 @@ test('Portals: two linked portals at aimed spots; anyone stepping in comes out t
   assert.ok(botsUse('strange_portals') > 2);
 });
 
+// ===== step 7, batch 1 (street) =====
+
+// ---- 21. Daredevil: Billy Club ----
+test('Billy Club: 8 per hit, flies through enemies, ricochets off one wall and can hit the same fighter again on the way back', () => {
+  ready('dd_club');
+  const m = match([{ id: 'd', loadout: ['dd_club'] }, { id: 'a' }, { id: 'b' }]);
+  const [d, a, b] = m.fighters;
+  place(d, 18, 0); place(a, 21, 0); place(b, 23, 0);
+  castAt(m, d, 'dd_club', 1, 0);
+  run(m, 0.6, () => ({ a: {}, b: {}, d: {} }));
+  assert.equal(b.hp, C.MAX_HP - C.CLUB.dmg * 2, 'b hit going out and again after the ricochet: ' + b.hp);
+  assert.ok(a.hp <= C.MAX_HP - C.CLUB.dmg, 'a hit too (it flies through)');
+  // Only one ricochet: the club is gone after the second wall.
+  const m2 = match([{ id: 'd', loadout: ['dd_club'] }, { id: 'x' }]);
+  place(m2.fighters[0], 13, 0); place(m2.fighters[1], 13, 9.5);
+  castAt(m2, m2.fighters[0], 'dd_club', 1, 0);
+  let bounces = 0, walls = 0;
+  for (let i = 0; i < 120; i++) for (const e of stepEv(m2, {})) { if (e.type === 'clubBounce') bounces++; if (e.type === 'projWall' && e.kind === 'club') walls++; }
+  assert.equal(bounces, 1, 'one ricochet');
+  assert.ok(walls <= 1, 'it breaks on the next wall (or drops out of the air first)');
+  assert.equal(m2.projectiles.length, 0);
+  assert.ok(botsUse('dd_club') > 5, 'bots throw it');
+});
+
+// ---- 22. Iron Fist: Chi Punch ----
+test('Chi Punch: hold to charge (slowed), release for 10-30 by charge with knockback; breaks a raised shield; a hit cancels the charge', () => {
+  ready('ironfist_chi');
+  const mk = () => { const m = match([{ id: 'i', loadout: ['ironfist_chi'] }, { id: 't', loadout: ['cap_shield'] }]); place(m.fighters[0], 10, 0); place(m.fighters[1], 11.4, 0); m.fighters[0].facing = 1; return m; };
+  // Quick (uncharged) release.
+  let m = mk();
+  let [i, t] = m.fighters;
+  stepEv(m, { i: { cast: { id: 'ironfist_chi', charge: true } } });
+  assert.ok(i.chi, 'charging');
+  assert.equal(A.animOf(i), 'charge');
+  stepEv(m, { i: { cast: { id: 'ironfist_chi', ax: 1, ay: 0 } } });
+  assert.equal(i.chi, null);
+  const low = C.MAX_HP - t.hp;
+  assert.ok(low >= C.CHI.minDmg && low < C.CHI.minDmg + 1, 'about 10: ' + low);
+  // Full charge: 30, much bigger knockback; charging slows you.
+  m = mk(); [i, t] = m.fighters;
+  stepEv(m, { i: { cast: { id: 'ironfist_chi', charge: true } } });
+  run(m, 0.5, () => ({ i: { mx: 1 } }));
+  assert.ok(Math.abs(i.vx) < C.RUN * 0.5, 'slowed while charging: ' + i.vx);
+  place(i, 10, 0); i.facing = 1; place(t, 11.4, 0);
+  run(m, C.CHI.maxT, () => ({ i: {} }));
+  stepEv(m, { i: { cast: { id: 'ironfist_chi', ax: 1, ay: 0 } } });
+  assert.ok(Math.abs((C.MAX_HP - t.hp) - C.CHI.maxDmg) < 0.01, 'full charge = 30: ' + (C.MAX_HP - t.hp));
+  assert.ok(t.vx > 15, 'huge knockback: ' + t.vx);
+  // Breaks Cap's raised shield (the hit lands anyway, the meter empties).
+  m = mk(); [i, t] = m.fighters;
+  t.facing = -1;
+  stepEv(m, { t: { cast: { id: 'cap_shield', alt: true } } });
+  assert.equal(t.blocking, true);
+  stepEv(m, { i: { cast: { id: 'ironfist_chi', charge: true } } });
+  run(m, 0.6, () => ({ i: {}, t: {} }));
+  const ev = stepEv(m, { i: { cast: { id: 'ironfist_chi', ax: 1, ay: 0 } } });
+  assert.ok(ev.some((e) => e.type === 'shieldBreak'), 'shield broken');
+  assert.equal(t.blocking, false);
+  assert.ok(t.meters.cap_shield < 0.01, 'meter emptied');
+  assert.ok(t.hp < C.MAX_HP, 'the punch landed');
+  // A punch while charging cancels it (and the power waits 1 s).
+  m = mk(); [i, t] = m.fighters;
+  place(t, 10.8, 0); t.facing = -1;
+  stepEv(m, { i: { cast: { id: 'ironfist_chi', charge: true } } });
+  run(m, 0.3, (k) => ({ t: { punch: k === 0 }, i: {} }));
+  assert.equal(i.chi, null, 'charge lost');
+  assert.ok(i.cds.ironfist_chi > 0);
+  // Held forever, it lets go by itself.
+  m = mk(); [i] = m.fighters;
+  place(m.fighters[1], 20, 0);
+  stepEv(m, { i: { cast: { id: 'ironfist_chi', charge: true } } });
+  run(m, C.CHI.autoRelease + 0.1, () => ({ i: {} }));
+  assert.equal(i.chi, null, 'auto release');
+  assert.ok(botsUse('ironfist_chi', [], 60) > 3, 'bots charge and punch');
+});
+
+// ---- 23. Luke Cage: Unbreakable ----
+test('Unbreakable: shots and blasts do half, no stun or web root; punches still hurt in full', () => {
+  ready('cage_skin');
+  const m = match([{ id: 'l', loadout: ['cage_skin'] }, { id: 's', loadout: ['spidey_web', 'widow_bite', 'ironman_suit'] }]);
+  const [l, s] = m.fighters;
+  place(l, 12, 0); place(s, 8, 0);
+  castAt(m, s, 'spidey_web', 1, 0.1);
+  run(m, 0.3, () => ({ l: {}, s: {} }));
+  assert.ok(Math.abs((C.MAX_HP - l.hp) - C.WEB.dmg * 0.5) < 0.01, 'web for half: ' + (C.MAX_HP - l.hp));
+  assert.equal(l.rootT, 0, 'not stuck');
+  const hp = l.hp;
+  castAt(m, s, 'widow_bite', 1, 0.1);
+  run(m, 0.3, () => ({ l: {}, s: {} }));
+  assert.ok(Math.abs((hp - l.hp) - C.BITE.dmg * 0.5) < 0.01, 'dart for half');
+  assert.equal(l.hitstun, 0, 'not stunned');
+  // Punches: full damage.
+  place(l, 12, 0); place(s, 11.2, 0); s.facing = 1;
+  const hp2 = l.hp;
+  run(m, 0.3, (k) => ({ s: { punch: k === 0 }, l: {} }));
+  assert.ok(Math.abs((hp2 - l.hp) - C.PUNCH.dmg) < 0.01, 'punch hurts in full: ' + (hp2 - l.hp));
+  botsUse('cage_skin', ['spidey_web'], 20);
+});
+
+// ---- 24. Moon Knight: Switch ----
+test('Moon Knight Switch: Moon Knight hits 40% harder and takes 20% less; Mr. Knight is 25% faster with an extra air jump; 1.5 s cooldown', () => {
+  ready('moon_switch');
+  const m = match([{ id: 'k', loadout: ['moon_switch'] }, { id: 'x' }]);
+  const [k, x] = m.fighters;
+  assert.equal(k.moon, 'moon', 'starts as Moon Knight');
+  place(k, 10, 0); place(x, 10.8, 0); k.facing = 1; x.facing = -1;
+  run(m, 0.3, (n) => ({ k: { punch: n === 0 }, x: {} }));
+  assert.ok(Math.abs((C.MAX_HP - x.hp) - C.PUNCH.dmg * C.MOON.punchMul) < 0.01, 'punch x1.4');
+  run(m, 0.6, () => ({ k: {}, x: {} }));
+  place(k, 10, 0); place(x, 10.8, 0); k.facing = 1; x.facing = -1;
+  run(m, 0.3, (n) => ({ x: { punch: n === 0 }, k: {} }));
+  assert.ok(Math.abs((C.MAX_HP - k.hp) - C.PUNCH.dmg * C.MOON.takeMul) < 0.01, 'takes x0.8');
+  // Switch to Mr. Knight; can't switch back for 1.5 s.
+  run(m, 0.5, () => ({ k: {} }));
+  const ev = stepEv(m, { k: { cast: { id: 'moon_switch' } } });
+  assert.ok(ev.some((e) => e.type === 'moonSwitch' && e.form === 'knight'));
+  assert.equal(k.moon, 'knight');
+  stepEv(m, { k: { cast: { id: 'moon_switch' } } });
+  assert.equal(k.moon, 'knight', 'cooldown');
+  place(k, 4, 0); place(x, 24, 0);
+  run(m, 1, () => ({ k: { mx: 1 } }));
+  assert.ok(Math.abs(k.vx - C.RUN * C.MOON.knightSpeed) < 0.01, '25% faster: ' + k.vx);
+  // Three jumps: ground + two air.
+  place(k, 13, 0);
+  let jumps = 0;
+  for (let n = 0; n < 60; n++) for (const e of stepEv(m, { k: { jump: n % 12 === 0 } })) if (e.type === 'jump' && e.id === 'k') jumps++;
+  assert.equal(jumps, 3, 'ground jump + 2 air jumps');
+  run(m, 2, () => ({ k: {} }));
+  stepEv(m, { k: { cast: { id: 'moon_switch' } } });
+  assert.equal(k.moon, 'moon', 'back to Moon Knight');
+  assert.ok(botsUse('moon_switch') > 3, 'bots switch');
+});
+
 // ---- all together ----
 test('every power together: 12 bots on random loadouts across seeds — no crash, nobody leaves the room, matches finish, every power gets used', () => {
   assert.equal(A.ABILITIES.filter((a) => !a.ready).length, 0, 'all powers switched on');

@@ -368,6 +368,12 @@ const ArenaGame = (() => {
       widow_grapple: { front: () => hourglass() },
       starlord_boots: { head: () => { const g = new THREE.Group(); for (const sx of [-1, 1]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), mat(0xd01818, { emissive: 0x6a0000 })); eye.scale.set(1.2, 0.8, 0.5); eye.position.set(sx * 0.1, 0.05, 0.29); g.add(eye); } return g; } },
       antman_size: { front: () => { const g = new THREE.Group(); g.add(disc(0.08, 0xc81d1d)); const a = disc(0.045, 0x111111); a.position.z = 0.02; g.add(a); return g; } },
+      // step 7, batch 1
+      dd_club: { back: () => { const g = new THREE.Group(); for (const a of [0.35, -0.35]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.62, 10), mat(0x8a0f14, { roughness: 0.35 })); c.rotation.z = a; g.add(c); } return g; } },
+      ironfist_chi: { front: () => { const g = new THREE.Group(); g.add(disc(0.09, 0x111111)); const d = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.016, 8, 20, Math.PI * 1.5), mat(0xf2c200, { emissive: 0x6a4a00 })); d.position.z = 0.02; g.add(d); return g; } },
+      cage_skin: { head: () => { const g = new THREE.Group(); const band = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.03, 8, 28, Math.PI), mat(0xc9ccd4, { metalness: 0.85, roughness: 0.25 })); band.rotation.set(-Math.PI / 2, 0, 0); band.position.set(0, 0.16, 0.02); g.add(band); return g; } },
+      moon_switch: { front: () => { const g = new THREE.Group(); g.add(disc(0.085, 0xf4f4f4)); const cut = disc(0.07, 0x1a1a22); cut.position.set(0.035, 0.01, 0.012); g.add(cut); return g; },
+        back: () => { const g = new THREE.Group(); const cape = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1.25), mat(0xf2f2ee, { side: THREE.DoubleSide })); cape.position.y = -0.45; cape.rotation.x = 0.12; g.add(cape); return g; } },
       falcon_wings: { back: () => { const g = new THREE.Group(); for (const sx of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.28), mat(0x8a8f99, { metalness: 0.6, side: THREE.DoubleSide })); w.position.set(sx * 0.5, 0.05, -0.05); w.rotation.z = sx * -0.35; g.add(w); } return g; } },
     };
     function fourBadge(color) {
@@ -435,11 +441,12 @@ const ArenaGame = (() => {
             e.position.z += inst ? -0.2 : -(a.d * 0.275 + 0.03);
             e.rotation.y += Math.PI;
             if (id === 'cap_shield') v.capBack = e;
+            if (id === 'moon_switch') v.moonCape = e;
             a.g.add(e);
           }
         }
       }
-      if (A.has(f, 'dd_radar')) {
+      if (A.has(f, 'dd_radar') || A.has(f, 'dd_club')) {
         if (inst && inst.attachSlot) {
           const slot = inst.attachSlot('head', { center: true, fit: 0.55 });
           if (slot) { slot.userData.arenaCostume = true; slot.add(ddCowl(true)); }
@@ -555,6 +562,10 @@ const ArenaGame = (() => {
           const t = 1 - (v.jabUntil - now) / kit.jabMs;
           b.rightArm.rotation.x = -Math.PI * (0.55 + 0.4 * Math.sin(Math.min(1, t) * Math.PI));
         } else kit.jabPose(b, v.jabUntil, now);
+      } else if (anim === 'charge') {
+        // Iron Fist winding up: fist pulled back by the hip, trembling.
+        b.rightArm.rotation.x = 0.85 + 0.05 * Math.sin(now / 25);
+        b.rightArm.rotation.z = 0;
       }
     }
 
@@ -715,6 +726,39 @@ const ArenaGame = (() => {
             spark(e.x, e.y, 0xffffff, 1.1);
             beep(1500, 0.07, 'square', 0.04, 0.8);
             break;
+          case 'clubBounce':
+            spark(e.x, e.y, 0xff5050, 0.8);
+            beep(1100, 0.05, 'square', 0.03, 0.7);
+            break;
+          case 'chiCharge':
+            if (e.id === localId) beep(220, 0.25, 'sine', 0.03, 2);
+            break;
+          case 'chiLost': {
+            const t = A.fighterById(match, e.id);
+            if (t) spark(t.x + t.facing * 0.4, t.y + 1.1, 0xb08a20, 0.7);
+            if (e.id === localId) beep(140, 0.12, 'square', 0.03, 0.5);
+            break;
+          }
+          case 'chi': {
+            // A golden streak along the punch, a flash where it lands.
+            const n = Math.max(2, Math.round(e.len / 0.35));
+            for (let i = 1; i <= n; i++) spark(e.x + e.ux * e.len * (i / n), e.y + e.uy * e.len * (i / n), 0xffd24a, 0.45 + 0.6 * e.k * (i / n));
+            if (e.hit) ring(e.x + e.ux * e.len, e.y + e.uy * e.len, 0xffc21a, 0.45, 5 + 6 * e.k);
+            if (v) { v.castUntil = performance.now() + 260; v.castAx = e.ux; v.castAy = e.uy; playOverlay(v, 'Punch_Cross', 300, 2); }
+            beep(160 + 300 * e.k, 0.22, 'sawtooth', 0.05, 0.4);
+            break;
+          }
+          case 'shieldBreak':
+            ring(e.x, e.y, 0xffffff, 0.4, 6);
+            for (let i = 0; i < 5; i++) spark(e.x + (Math.random() - 0.5) * 0.6, e.y + (Math.random() - 0.5) * 0.6, 0xc0141c, 0.6);
+            beep(600, 0.25, 'square', 0.05, 0.3);
+            break;
+          case 'moonSwitch': {
+            const t = A.fighterById(match, e.id);
+            if (t) ring(t.x, t.y + 0.9, e.form === 'knight' ? 0xf4f4f4 : 0x9fb4ff, 0.35, 4);
+            if (e.id === localId) { beep(e.form === 'knight' ? 760 : 380, 0.12, 'triangle', 0.04, 1.3); showBanner(e.form === 'knight' ? 'Mr. Knight' : 'Moon Knight', 700); }
+            break;
+          }
           case 'shieldCatch':
             if (e.id === localId) beep(900, 0.05, 'triangle', 0.03);
             break;
@@ -911,15 +955,24 @@ const ArenaGame = (() => {
       const a = aim;
       aim = null;
       setAimingButton(null);
-      if (!a || cancel || !readyToCast(a.id)) return;
+      if (!a || !readyToCast(a.id)) return;
       const ab = A.ABILITY_BY_ID[a.id];
+      // A charge can't be put back: cancelling lets it go the way you face.
+      if (cancel && ab.charge) { pendingCast = { id: a.id, ax: localF.facing, ay: 0 }; return; }
+      if (cancel) return;
       const quick = !a.moved && performance.now() - a.t0 < QUICK_MS;
       if (ab.aim === 'self') pendingCast = { id: a.id };
       else if (quick) pendingCast = ab.tap === 'alt' ? { id: a.id, alt: true } : { id: a.id, auto: true };
-      else { const v = aimVector(a); if (v) pendingCast = { id: a.id, ax: v.x, ay: v.y }; }
+      else {
+        const v = aimVector(a);
+        if (v) pendingCast = { id: a.id, ax: v.x, ay: v.y };
+        else if (ab.charge) pendingCast = { id: a.id, auto: true };   // a charge always lets go
+      }
     }
     // Self powers fire on press (no aiming needed).
     function isSelf(id) { return A.ABILITY_BY_ID[id].aim === 'self'; }
+    // Charge powers (Iron Fist) start charging on press and let go on release.
+    function isCharge(id) { return !!A.ABILITY_BY_ID[id].charge; }
     // Right-click never opens the browser menu in a match; while aiming it cancels.
     function onContextMenu(e) {
       e.preventDefault();
@@ -957,6 +1010,7 @@ const ArenaGame = (() => {
         aim = { id, source: 'touch', pid: e.pointerId, t0: performance.now(), cx: r.left + r.width / 2, cy: r.top + r.height / 2, dir: null, moved: false };
         try { b.setPointerCapture(e.pointerId); } catch (_) {}
         setAimingButton(id, true);
+        if (isCharge(id)) pendingCast = { id, charge: true };
       });
       b.addEventListener('pointermove', (e) => {
         if (!aim || aim.pid !== e.pointerId) return;
@@ -979,6 +1033,7 @@ const ArenaGame = (() => {
       if (isSelf(id)) { pendingCast = { id }; return; }
       aim = { id, source: 'key', key: k, t0: performance.now(), dir: aimDirToMouse(), moved: false };
       setAimingButton(id, false);
+      if (isCharge(id)) pendingCast = { id, charge: true };
     }
     function keyAimEnd(k) {
       if (aim && aim.source === 'key' && aim.key === k) {
@@ -1048,7 +1103,8 @@ const ArenaGame = (() => {
         if (meter != null) b.style.setProperty('--meter', meter.toFixed(3));
         const on = (a.id === 'hulk_rage' && localF.hulk) || (a.id === 'cap_shield' && localF.blocking) ||
           (a.id === 'sue_invis' && localF.invis) || (a.id === 'vision_phase' && localF.phased) ||
-          (a.id === 'antman_size' && localF.size !== 'normal');
+          (a.id === 'antman_size' && localF.size !== 'normal') ||
+          (a.id === 'moon_switch' && localF.moon === 'knight') || (a.id === 'ironfist_chi' && !!localF.chi);
         b.classList.toggle('is-on', !!on);
         b.classList.toggle('is-away', a.id === 'cap_shield' && localF.shieldOut);
         const cd = b.querySelector('.arena-ability-cd');
@@ -1074,7 +1130,7 @@ const ArenaGame = (() => {
           projViews.set(p.id, pv);
         }
         pv.position.set(p.rx != null ? p.rx : p.x, p.ry != null ? p.ry : p.y, 0.6);
-        if (p.kind === 'shield') pv.rotation.z += 0.4;   // spins
+        if (p.kind === 'shield' || p.kind === 'club') pv.rotation.z += p.kind === 'club' ? 0.5 : 0.4;   // spins
         else pv.rotation.z = Math.atan2(p.vy, p.vx);
         // In the dark, a non-radar viewer only sees webs close to them.
         const radar = local && A.has(local, 'dd_radar');
@@ -1109,6 +1165,10 @@ const ArenaGame = (() => {
         const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.12), new THREE.MeshBasicMaterial({ color: 0x7a3fb0, side: THREE.DoubleSide }));
         fl.position.x = -0.4;
         g.add(shaft, tip, fl);
+      } else if (kind === 'club') {
+        const c = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.7, 10), new THREE.MeshStandardMaterial({ color: 0x9a1016, roughness: 0.35 }));
+        c.rotation.z = Math.PI / 2;
+        g.add(c);
       } else if (kind === 'redwing') {
         const body = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.16), new THREE.MeshStandardMaterial({ color: 0x9a1a1a, metalness: 0.6, roughness: 0.4 }));
         const wing = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.6), new THREE.MeshStandardMaterial({ color: 0x777777, metalness: 0.7 }));
@@ -1269,6 +1329,19 @@ const ArenaGame = (() => {
         v.jets.visible = true;
         v.jets.children.forEach((j, i) => { j.scale.y = 0.7 + 0.5 * Math.abs(Math.sin(now / 35 + i)); });
       } else if (v.jets) v.jets.visible = false;
+      // Iron Fist: a gold glow on the fist while charging (grows with the charge).
+      const chiT = typeof f.chi === 'number' ? f.chi : f.chi ? f.chi.t : 0;
+      if (show && chiT > 0) {
+        if (!v.chiGlow) { v.chiGlow = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.8, depthWrite: false })); scene.add(v.chiGlow); }
+        const k = Math.min(1, chiT / C.CHI.maxT);
+        const o = A.castOrigin(f);
+        v.chiGlow.position.set(o.x + f.facing * 0.3, o.y - 0.1, 0.8);
+        v.chiGlow.scale.setScalar((0.8 + 1.6 * k) * (1 + 0.12 * Math.sin(now / (k >= 1 ? 30 : 70))));
+        v.chiGlow.material.color.setHex(k >= 1 ? 0xfff0a0 : 0xffc21a);
+        v.chiGlow.visible = true;
+      } else if (v.chiGlow) v.chiGlow.visible = false;
+      // Moon Knight's white cape only in Moon Knight form (Mr. Knight is the suit).
+      if (v.moonCape) v.moonCape.visible = f.moon !== 'knight';
       // Cap: the shield moves from the back to the front while raised, and is gone while thrown.
       if (v.capBack) {
         v.capBack.visible = !f.shieldOut;
@@ -1279,7 +1352,7 @@ const ArenaGame = (() => {
       }
     }
     function disposePowerVisuals(v) {
-      for (const k of ['beamMesh', 'beamCore', 'gline', 'arm']) if (v[k]) scene.remove(v[k]);
+      for (const k of ['beamMesh', 'beamCore', 'gline', 'arm', 'chiGlow']) if (v[k]) scene.remove(v[k]);
     }
 
     const netGeo = new THREE.CylinderGeometry(0.55, 0.7, 1.1, 10, 3, true);

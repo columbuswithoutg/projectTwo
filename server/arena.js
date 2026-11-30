@@ -84,7 +84,8 @@ function cleanInput(raw) {
   const c = r.cast;
   if (c && typeof c === 'object' && typeof c.id === 'string' && Logic.ABILITY_BY_ID[c.id]) {
     out.cast = { id: c.id };
-    if (c.auto === true) out.cast.auto = true;
+    if (c.charge === true) out.cast.charge = true;
+    else if (c.auto === true) out.cast.auto = true;
     else if (c.alt === true) out.cast.alt = true;
     else { out.cast.ax = num(c.ax, -50, 50); out.cast.ay = num(c.ay, -50, 50); }
   }
@@ -101,6 +102,7 @@ function packFighter(f) {
     onGround: f.onGround, wall: f.wall, flying: !!f.flying, momentumT: R(f.momentumT),
     hulk: f.hulk, blocking: f.blocking, invis: f.invis, phased: f.phased, size: f.size,
     shieldOut: f.shieldOut, stretchT: R(f.stretchT), fuel: R(f.fuel),
+    chi: f.chi ? R(f.chi.t) : 0, moon: f.moon,
     kills: f.kills, deaths: f.deaths, dmgDealt: Math.round(f.dmgDealt), isBot: f.isBot,
     cds: {}, meters: {},
   };

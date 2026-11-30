@@ -126,6 +126,52 @@ Dropped as "just a projectile": Strange's bolts, Star-Lord's guns, Iron Man/Loki
   (list, Join with code, Create). Lobbies now have 6-character room codes (anyone with the code joins) and
   Public / Private: private lobbies are listed only for friends of someone in them (server/friendship.js
   getFriendIds, refreshed per minute), everyone else needs the code.
+- 2026-11-30 (step 7, batch 1): Billy Club, Chi Punch, Unbreakable and Moon Knight Switch built one at a time,
+  each with its own test (powers 21–24 in `test/arena-powers.test.js`), bot use, costume piece, effects and a
+  picture card. Details settled while building: the club flies through enemies and its ricochet can hit the
+  same fighter again; Chi Punch starts charging on press (`cast: { id, charge: true }`, sent online too) and
+  lets go on release, a quick tap = an uncharged punch at the nearest enemy, cancelling still lets it go, a
+  hit while charging loses it (1 s wait), it lets go by itself after 3 s; Luke Cage's "can't be stunned"
+  covers every non-punch hit (punches still make him flinch). Next: batch 2 (mutants).
+
+## Step 7 — new heroes (Q&A 2026-11-30, all decided up front)
+Built batch by batch, one power at a time: rules + its own test → switched on → costume/effects →
+bots use it → picture card (film/episode still, same wiki method; mutants from the MCU where possible,
+otherwise the Fox films). Numbers are starting values, tuned after playtests.
+
+**Batch 1 — street**
+| Power | Type | What it does | Cost |
+|---|---|---|---|
+| Daredevil: Billy Club | active, aimed | Thrown club ricochets off a wall once, 8 dmg per hit | 2 |
+| Iron Fist: Chi Punch | active, hold | Hold to charge up to 1.5 s (fist glows gold), release for 10–30 dmg + huge knockback; breaks Cap's raised shield | 4 |
+| Luke Cage: Unbreakable | passive | Projectiles do half damage; can't be stunned, webbed or rooted (punches still hurt) | 4 |
+| Moon Knight: Switch | active, press | Swap form (1.5 s cooldown, no meter). Moon Knight: punches +40%, takes 20% less damage. Mr. Knight: 25% faster + an extra air jump | 3 |
+
+**Batch 2 — mutants**
+| Power | Type | What it does | Cost |
+|---|---|---|---|
+| Storm: Weather | active, both | Aimed = lightning strikes a spot after a 0.5 s warning (22 dmg + stun); quick tap = wind gust around her; hold jump to fly | 6 |
+| Cyclops: Optic Blast | active, aimed | Instant red beam, first enemy 15 dmg + big knockback, bounces once off a wall | 4 |
+| Magneto: Magnetism | active | Flight on a meter; aimed = 3 pieces of metal debris, 6 dmg each | 5 |
+| Nightcrawler: Teleport | active, both | Aimed = blink to a spot within 8 m; quick tap = appear behind the nearest enemy and strike (12 dmg) | 5 |
+| Jean Grey: Telekinetic Push | active, aimed | Cone wave throws enemies back (10 dmg) and cancels shots inside it | 4 |
+| Iceman: Ice | active, both | Aimed = freeze blast (8 dmg + frozen 1 s); quick tap = ice ramp in front of him for 6 s | 5 |
+
+**Batch 3 — cosmic** (Gamora, Nebula and Silver Surfer dropped)
+| Power | Type | What it does | Cost |
+|---|---|---|---|
+| Drax: Stand Still | passive | After 2 s without moving he turns invisible until he moves | 2 |
+| Rocket: Big Gun | active, aimed | Heavy blaster, 10 dmg + 8 splash; recoil pushes Rocket back | 4 |
+| Groot: Root Grab | active, aimed | Roots run along the ground and hold the first enemy for 1.5 s | 3 |
+
+**Batch 4 — villains** (Venom and Doctor Doom dropped; Green Goblin is two separate powers)
+| Power | Type | What it does | Cost |
+|---|---|---|---|
+| Thanos: Snap | active, meter | Meter fills from damage he deals and takes (~40 s of fighting). Full → snap: every enemy loses 50 HP (half a full bar), so anyone under 50 is KO'd. Anyone KO'd by the snap turns to dust: their body breaks apart into drifting ash flakes (Infinity War style) instead of the normal KO | 6 |
+| Ultron: Upload | passive | Once per match, when KO'd he comes straight back in a new body and keeps the life | 3 |
+| Green Goblin: Pumpkin Bombs | active, aimed | Lobbed bomb bounces once, then explodes (16 dmg in a radius) | 3 |
+| Green Goblin: Glider | active, press | Ride the glider: flight on a meter; ramming someone does 10 | 4 |
+| Mysterio: Illusion Fog | active, point | Green fog dome at a spot for 6 s; enemies inside see fake Mysterios and their aim is scrambled | 4 |
 
 ## Build order (each step verified before the next)
 1. Room + 2.5D camera + movement + punch + lives + bots (offline, vs bots).
@@ -134,8 +180,5 @@ Dropped as "just a projectile": Strange's bolts, Star-Lord's guns, Iron Man/Loki
 4. The Hero Militia abilities above, **one at a time**, each tested before the next.
 5. Online lobbies (host settings, join, ready, bots fill).
 6. Entry points: /world Arena building + nav link.
-7. New hero batches, one ability at a time, each bug-free before the next:
-   Daredevil extras + street (Iron Fist, Luke Cage, Moon Knight) → Mutants (Storm, Cyclops, Magneto,
-   Nightcrawler, Jean Grey, Iceman) → Cosmic/Guardians (Gamora, Drax, Rocket, Groot, Nebula, Silver Surfer)
-   → Villains (Thanos, Ultron, Venom, Green Goblin, Doctor Doom, Mysterio).
+7. New hero batches, one ability at a time, each bug-free before the next (decided below).
 8. Later: watched points unlock abilities (prices), more rooms.

@@ -30,3 +30,7 @@ an independent reviewer). To change one, replace the file (same name) and bump
 | starlord_boots | Guardians_of_the_Galaxy_Vol._2_75.jpg | Guardians of the Galaxy Vol. 2 |
 | antman_size | Giant-Man Airplane.png | Captain America: Civil War |
 | falcon_wings | FalconFlying-AirportBattle.jpg | Captain America: Civil War |
+| dd_club | Daredevil_Jump.PNG | Daredevil 1.13 "Daredevil" |
+| ironfist_chi | IronFistPunchesScythe.png | Iron Fist 1.06 "Immortal Emerges from Cave" |
+| cage_skin | Bulletproof_Luke.png | Luke Cage 1.03 "Who's Gonna Take the Weight?" |
+| moon_switch | Mr._Knight_and_Moon_Knight.png | Moon Knight 1.02 "Summon the Suit" |
