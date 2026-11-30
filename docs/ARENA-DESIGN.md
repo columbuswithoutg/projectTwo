@@ -171,6 +171,14 @@ Dropped as "just a projectile": Strange's bolts, Star-Lord's guns, Iron Man/Loki
   guide describe the new controls and the lobby screen. Balance notes (not changed, owner's call): Ultron's
   Upload is the strongest power for its 3 points (it is a 4th life), Nightcrawler the weakest; bots-only
   matches take ~35 s, same as before step 7.
+- 2026-11-30 (tuning, owner approved): Ultron's Upload now costs 4 and the new body starts on 50 HP (a price
+  change alone barely moved it: the value is the extra life). Nightcrawler costs 4; the behind-strike does 15
+  + a 0.5 s stun, he is untouchable for 0.4 s in the smoke after any teleport, and 0.35 s after the strike he
+  teleports back where he came from (hit and run) — bots had been landing next to the enemy and taking ~20
+  straight back. 400-match bot check (average finishing place, 0 = first out, 1 = winner; median 0.48):
+  Ultron 0.66 (was 0.73), Nightcrawler 0.45 (was 0.36). The fake Mysterios inside the fog are now copies of
+  the Mysterio player's own body and costume, jogging round the dome (plain stand-ins only before the bodies
+  load).
 
 ## Step 7 — new heroes (Q&A 2026-11-30, all decided up front)
 Built batch by batch, one power at a time: rules + its own test → switched on → costume/effects →
@@ -191,7 +199,7 @@ otherwise the Fox films). Numbers are starting values, tuned after playtests.
 | Storm: Weather | active, both | Aimed = lightning strikes a spot after a 0.5 s warning (22 dmg + stun); quick tap = wind gust around her; hold jump to fly | 6 |
 | Cyclops: Optic Blast | active, aimed | Instant red beam, first enemy 15 dmg + big knockback, bounces once off a wall | 4 |
 | Magneto: Magnetism | active | Flight on a meter; aimed = 3 pieces of metal debris, 6 dmg each | 5 |
-| Nightcrawler: Teleport | active, both | Aimed = blink to a spot within 8 m; quick tap = appear behind the nearest enemy and strike (12 dmg) | 5 |
+| Nightcrawler: Teleport | active, both | Aimed = blink to a spot within 8 m; quick tap = appear behind the nearest enemy, strike (15 dmg + stun) and teleport back (tuned) | 4 |
 | Jean Grey: Telekinetic Push | active, aimed | Cone wave throws enemies back (10 dmg) and cancels shots inside it | 4 |
 | Iceman: Ice | active, both | Aimed = freeze blast (8 dmg + frozen 1 s); quick tap = ice ramp in front of him for 6 s | 5 |
 
@@ -206,7 +214,7 @@ otherwise the Fox films). Numbers are starting values, tuned after playtests.
 | Power | Type | What it does | Cost |
 |---|---|---|---|
 | Thanos: Snap | active, meter | Meter fills from damage he deals and takes (~40 s of fighting). Full → snap: every enemy loses 50 HP (half a full bar), so anyone under 50 is KO'd. Anyone KO'd by the snap turns to dust: their body breaks apart into drifting ash flakes (Infinity War style) instead of the normal KO | 6 |
-| Ultron: Upload | passive | Once per match, when KO'd he comes straight back in a new body and keeps the life | 3 |
+| Ultron: Upload | passive | Once per match, when KO'd he comes straight back in a new body (50 HP) and keeps the life (tuned) | 4 |
 | Green Goblin: Pumpkin Bombs | active, aimed | Lobbed bomb bounces once, then explodes (16 dmg in a radius) | 3 |
 | Green Goblin: Glider | active, press | Ride the glider: flight on a meter; ramming someone does 10 | 4 |
 | Mysterio: Illusion Fog | active, point | Green fog dome at a spot for 6 s; enemies inside see fake Mysterios and their aim is scrambled | 4 |

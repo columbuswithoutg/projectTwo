@@ -124,7 +124,8 @@
     STORM: { warn: 0.5, r: 1.3, dmg: 22, stun: 0.6, gustR: 2.8, gustDmg: 4, gustKnock: 11 },
     OPTIC: { dmg: 15, knock: 11, width: 0.5, show: 0.18 },
     DEBRIS: { speed: 18, dmg: 6, count: 3, spread: 0.16, r: 0.22 },
-    BAMF: { strike: 12, knock: 6, behind: 0.8, immune: 0.4 },
+    BAMF: { strike: 15, knock: 6, behind: 0.8, immune: 0.4, stun: 0.5, guard: 0.4, back: 0.35 },   // back: hit-and-run return   // guard: untouchable in the smoke
+    UPLOAD: { hp: 50 },      // Ultron's new body starts half built
     TK: { half: 0.62, dmg: 10, knock: 12 },
     ICE: { speed: 20, dmg: 8, freeze: 1, r: 0.24, ledgeW: 3.2, ledgeUp: 1.8, ledgeLife: 6, ledgeAhead: 0.6 },
     // ----- step 7, batch 3 (cosmic) -----
@@ -257,9 +258,9 @@
     { id: 'magneto_metal', hero: 'Magneto', name: 'Magnetism', kind: 'active', cost: 5, ready: true,
       aim: 'line', range: 10, cooldown: 3,
       blurb: 'Hurl 3 pieces of metal in a spread (6 damage each). Levitate: hold jump in the air to fly for 3 s.' },
-    { id: 'nightcrawler_bamf', hero: 'Nightcrawler', name: 'Teleport', kind: 'active', cost: 5, ready: true,
+    { id: 'nightcrawler_bamf', hero: 'Nightcrawler', name: 'Teleport', kind: 'active', cost: 4, ready: true,
       aim: 'point', range: 8, cooldown: 4, tap: 'alt',
-      blurb: 'Aim at a spot to teleport there (up to 8 m). Quick tap: appear behind the nearest enemy and strike (12 damage).' },
+      blurb: 'Aim at a spot to teleport there (up to 8 m). Quick tap: appear behind the nearest enemy, strike (15 damage and a short stun) and teleport straight back. Nothing can hurt you for a moment in the smoke.' },
     { id: 'jean_tk', hero: 'Jean Grey', name: 'Telekinetic Push', kind: 'active', cost: 4, ready: true,
       aim: 'line', range: 6, cooldown: 4,
       blurb: 'A wave of telekinesis in a cone: every enemy in it takes 10 damage and is thrown back, and enemy shots in it are wiped out.' },
@@ -279,8 +280,8 @@
     { id: 'thanos_snap', hero: 'Thanos', name: 'Snap', kind: 'active', cost: 6, ready: true,
       aim: 'self', cooldown: 1,
       blurb: 'The gauntlet fills as you deal and take damage (about 40 s of fighting). When it is full, snap: every enemy loses 50 HP, and anyone it finishes turns to dust.' },
-    { id: 'ultron_upload', hero: 'Ultron', name: 'Upload', kind: 'passive', cost: 3, ready: true,
-      blurb: 'Once per match, when you are knocked out you upload into a new body straight away and keep the life.' },
+    { id: 'ultron_upload', hero: 'Ultron', name: 'Upload', kind: 'passive', cost: 4, ready: true,
+      blurb: 'Once per match, when you are knocked out you upload into a new body straight away and keep the life; the new body starts on half health.' },
     { id: 'goblin_bombs', hero: 'Green Goblin', name: 'Pumpkin Bombs', kind: 'active', cost: 3, ready: true,
       aim: 'line', range: 9, cooldown: 3,
       blurb: 'Lob a pumpkin bomb: it bounces once, then explodes (16 damage to everyone near it). It also goes off on anyone it touches.' },
@@ -680,7 +681,7 @@
   function clearStatuses(f) {
     f.hulk = false; f.blocking = false; f.invis = false; f.phased = false;
     f.size = 'normal'; f.beam = null; f.hex = null; f.dash = null; f.grapple = null; f.chi = null;
-    f.flingT = 0; f.rootT = 0; f.hitstun = 0; f.kinetic = 0; f.frozenT = 0; f.stillT = 0; f.draxInvis = false; f.glider = false;
+    f.flingT = 0; f.rootT = 0; f.hitstun = 0; f.kinetic = 0; f.frozenT = 0; f.stillT = 0; f.draxInvis = false; f.glider = false; f.bamfBack = null;
   }
 
   function knockOut(m, f) {
@@ -698,6 +699,7 @@
       m.events.push({ type: 'ko', id: f.id, by, out: false, upload: true, x: x0, y: y0 });
       clearStatuses(f);
       respawn(m, f);
+      f.hp = C.UPLOAD.hp;
       m.events.push({ type: 'upload', id: f.id, x0, y0, x1: f.x, y1: f.y + C.H / 2 });
       return;
     }
@@ -792,6 +794,14 @@
     f.momentumT = Math.max(0, f.momentumT - dt);
     for (const k in f.cds) if (f.cds[k] > 0) f.cds[k] = Math.max(0, f.cds[k] - dt);
     tickMeters(m, f, dt);
+    if (f.bamfBack) {
+      f.bamfBack.t -= dt;
+      if (f.bamfBack.t <= 0) {
+        const b = f.bamfBack;
+        f.bamfBack = null;
+        if (!f.hex && !f.grapple && f.frozenT <= 0 && f.rootT <= 0) blinkTo(m, f, b.x, b.y);
+      }
+    }
     if (has(f, 'wolvie_heal') && ABILITY_BY_ID.wolvie_heal.ready) f.hp = Math.min(C.MAX_HP, f.hp + C.WOLVIE.regen * dt);
 
     // ----- statuses that take over movement -----
@@ -1212,7 +1222,7 @@
     }
     if (!ok) { m.events.push({ type: 'fizzle', id: f.id, ability: a.id }); f.cds[a.id] = 0.3; return false; }
     f.cds[a.id] = a.cooldown;
-    f.shield = 0;      // attacking drops the spawn shield…
+    f.shield = a.id === 'nightcrawler_bamf' ? C.BAMF.guard : 0;      // attacking drops the spawn shield (Nightcrawler: a moment in the smoke)…
     f.invis = false;   // …and invisibility
     if (a.id !== 'cap_shield') f.blocking = false;
     m.events.push({ type: 'cast', id: f.id, ability: a.id, ax: ux, ay: uy, auto: !!c.auto });
@@ -1327,10 +1337,12 @@
       if (!best) ok = false;
       else {
         const side = -best.facing || 1;
+        const home = { x: f.x, y: f.y };
         ok = blinkTo(m, f, best.x + side * (C.BAMF.behind * scaleOf(best) + hwOf(f)), best.y);
         if (ok) {
+          f.bamfBack = { x: home.x, y: home.y, t: C.BAMF.back };   // hit and run: back where he came from
           f.facing = best.x > f.x ? 1 : -1;
-          damage(m, best, f, C.BAMF.strike, f.facing * C.BAMF.knock, 4, 0.3, { srcX: f.x });
+          damage(m, best, f, C.BAMF.strike, f.facing * C.BAMF.knock, 4, C.BAMF.stun, { srcX: f.x });
         }
       }
     } else if (a.id === 'iceman_ice') {
@@ -1346,7 +1358,7 @@
     } else ok = false;
     if (!ok) { m.events.push({ type: 'fizzle', id: f.id, ability: a.id }); f.cds[a.id] = 0.3; return false; }
     f.cds[a.id] = a.cooldown;
-    f.shield = 0; f.invis = false; f.blocking = false;
+    f.shield = a.id === 'nightcrawler_bamf' ? C.BAMF.guard : 0; f.invis = false; f.blocking = false;
     m.events.push({ type: 'cast', id: f.id, ability: a.id, ax: f.facing, ay: 0, alt: true });
     return true;
   }

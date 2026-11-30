@@ -1416,7 +1416,7 @@ const ArenaGame = (() => {
     const strikeMat = new THREE.MeshBasicMaterial({ color: 0xdff3ff, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false });
     const iceViews = new Map();
     const iceMat = new THREE.MeshStandardMaterial({ color: 0xbfe9ff, emissive: 0x2a6f98, emissiveIntensity: 0.5, transparent: true, opacity: 0.85, roughness: 0.15, metalness: 0.1 });
-    function syncMap(map, list, make, update) {
+    function syncMap(map, list, make, update, dispose) {
       const live = new Set();
       for (const it of list || []) {
         live.add(it.id);
@@ -1424,7 +1424,7 @@ const ArenaGame = (() => {
         if (!v) { v = make(it); scene.add(v); map.set(it.id, v); }
         update(v, it);
       }
-      for (const [id, v] of map) if (!live.has(id)) { scene.remove(v); map.delete(id); }
+      for (const [id, v] of map) if (!live.has(id)) { scene.remove(v); if (dispose) dispose(v); map.delete(id); }
     }
     function updateStrikesAndIce(now) {
       syncMap(strikeViews, match.strikes, () => new THREE.Mesh(new THREE.RingGeometry(C.STORM.r * 0.9, C.STORM.r, 40), strikeMat), (v, s) => {
@@ -1493,14 +1493,41 @@ const ArenaGame = (() => {
       g.add(body, cape, bowl, mist);
       return g;
     }
-    function updateFogs(now, local) {
+    // A fake is the Mysterio player's own body and costume (so it really fools
+    // you); before the bodies load it falls back to the simple stand-in.
+    function fakeBody(owner) {
+      if (!bodiesBuilt || !owner) return fakeMysterio();
+      try {
+        const fv = { f: owner, rig: kit.buildPlayer(owner.look || Playground3D.defaultCharacter()) };
+        try { addCostume(fv); } catch (_) {}
+        bodyBox(fv.rig).getSize(_size);
+        if (_size.y > 0.3 && _size.y < 5) fv.rig.scale.setScalar(C.H / _size.y);
+        const g = new THREE.Group();
+        g.add(fv.rig);
+        g.userData.rig = fv.rig;
+        const inst = fv.rig.userData.humanoid;
+        if (inst) inst.setState('run', 0.45, true);
+        return g;
+      } catch (err) {
+        console.warn('[arena] fake Mysterio failed', err);
+        return fakeMysterio();
+      }
+    }
+    // Where a fake stands: the floor or a platform under it, inside the dome.
+    function fakeGround(x, gq) {
+      let y = gq.y <= gq.r ? 0 : null;
+      for (const p of ROOM.thins) if (x >= p.x && x <= p.x + p.w && p.y <= gq.y + 0.3 && p.y >= gq.y - gq.r && (y == null || p.y > y)) y = p.y;
+      return y == null ? gq.y - C.H / 2 : y;
+    }
+    function updateFogs(now, dt, local) {
       syncMap(fogViews, match.fogs, (gq) => {
         const g = new THREE.Group();
         const dome = new THREE.Mesh(new THREE.CircleGeometry(gq.r, 48), fogMat);
         const rim = new THREE.Mesh(new THREE.RingGeometry(gq.r * 0.96, gq.r, 48), fogRimMat);
         dome.position.z = 1.0; rim.position.z = 1.01;
         g.add(dome, rim);
-        g.userData.fakes = [fakeMysterio(), fakeMysterio(), fakeMysterio()];
+        const owner = A.fighterById(match, gq.owner);
+        g.userData.fakes = [fakeBody(owner), fakeBody(owner), fakeBody(owner)];
         for (const fk of g.userData.fakes) g.add(fk);
         return g;
       }, (v, gq) => {
@@ -1512,11 +1539,17 @@ const ArenaGame = (() => {
         const inside = !!(lc && local.id !== gq.owner && Math.hypot(lc.x - gq.x, lc.y - gq.y) <= gq.r);
         v.userData.fakes.forEach((fk, i) => {
           fk.visible = inside;
-          const a = now / 900 + i * 2.1;
-          fk.position.set(Math.cos(a) * gq.r * 0.6, -gq.y + Math.max(0, gq.y - gq.r * 0.6) + Math.sin(a * 1.3) * 0.2, 0.2);
-          fk.rotation.y = Math.sin(a) * 0.6;
+          if (!inside) return;
+          // Pace back and forth across the dome, each at its own phase.
+          const a = now / 1100 + i * 2.1;
+          const lx = Math.cos(a) * gq.r * 0.65;
+          const dir = -Math.sin(a) >= 0 ? 1 : -1;
+          fk.position.set(lx, fakeGround(gq.x + lx, gq) - gq.y, 0.15 * (i - 1));
+          fk.rotation.y = yawFor(dir);
+          const inst = fk.userData.rig && fk.userData.rig.userData.humanoid;
+          if (inst) inst.update(dt);
         });
-      });
+      }, (v) => { for (const fk of v.userData.fakes || []) if (fk.userData.rig) kit.disposeActor(fk.userData.rig); });
     }
     const gliderMat = new THREE.MeshStandardMaterial({ color: 0x3a7a2a, metalness: 0.5, roughness: 0.4 });
     const portalViews = new Map();
@@ -1832,7 +1865,7 @@ const ArenaGame = (() => {
       tickFlashes(dt);
       updatePortals(dt);
       updateStrikesAndIce(now);
-      updateFogs(now, local);
+      updateFogs(now, dt, local);
       tickDust(dt);
       updateProjectiles(local);
       updateAim();

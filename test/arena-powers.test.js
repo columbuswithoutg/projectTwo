@@ -857,6 +857,10 @@ test('Teleport: aimed = blink to the spot (8 m max, stays in the room); quick ta
   assert.ok(n.x > e.x, 'behind them (on the side they face away from)');
   assert.equal(n.facing, -1, 'facing them');
   assert.equal(e.hp, C.MAX_HP - C.BAMF.strike);
+  assert.ok(e.hitstun > 0.3, 'stunned by the strike');
+  assert.ok(n.shield > 0, 'untouchable for a moment in the smoke');
+  run(m, C.BAMF.back + 0.05, () => ({ n: {}, e: {} }));
+  assert.ok(Math.abs(n.x - 6) < 0.05, 'hit and run: back where he started: ' + n.x.toFixed(2));
   // No enemy in sight: fizzles.
   const m2 = match([{ id: 'n', loadout: ['nightcrawler_bamf'] }, { id: 'far' }]);
   place(m2.fighters[0], 2, 0); place(m2.fighters[1], 24, 9.5);
@@ -1066,7 +1070,7 @@ test('Upload: the first knock-out puts Ultron straight into a new body with the 
   run(m, 0.3, (i) => { return { k: { punch: i === 0 }, u: {} }; });
   assert.equal(u.alive, true, 'back at once');
   assert.equal(u.stocks, 2, 'life kept');
-  assert.equal(u.hp, C.MAX_HP);
+  assert.equal(u.hp, C.UPLOAD.hp, 'new body on half health');
   assert.equal(u.uploaded, true);
   assert.equal(k.kills, 1, 'the KO still counts');
   // Second time: a normal knock-out.
