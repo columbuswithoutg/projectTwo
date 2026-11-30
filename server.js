@@ -140,7 +140,7 @@ app.use(express.json({ limit: '64kb', type: (req) => !isDialoguesPath(req) && Bo
 // SPA routes — BEFORE static middleware so they take priority over index.html
 const spaFile = path.join(DIST, 'spa.html');
 // '/spa.html' itself is the service worker's precached offline fallback.
-['/', '/spa.html', '/map', '/login', '/profile', '/characters', '/home', '/customize', '/admin', '/world', '/board', '/feed', '/messages', '/reports'].forEach(route => {
+['/', '/spa.html', '/map', '/login', '/profile', '/characters', '/home', '/customize', '/admin', '/world', '/arena', '/board', '/feed', '/messages', '/reports'].forEach(route => {
   app.get(route, (req, res) => res.sendFile(spaFile));
 });
 // Parameterized SPA routes — `/friend/:username` and its sub-tabs all
@@ -357,6 +357,10 @@ const io = new SocketIOServer(server, {
 });
 const worldSocket = require('./routes/world-socket');
 worldSocket(io);
+// /arena: online lobbies + server-run hero fights (own namespace; after
+// worldSocket so its ban hook chains onto the one world-socket sets).
+const arenaSocket = require('./routes/arena-socket');
+arenaSocket(io);
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
@@ -387,6 +391,7 @@ function shutdown(why, exitCode = 0) {
       const ended = require('./server/island-games').endAll('restart');
       console.log(`[shutdown] ended ${ended} live island game(s)`);
     } catch (err) { console.error('[shutdown] island games:', err); }
+    try { console.log(`[shutdown] closed ${arenaSocket.endAll()} running arena match(es)`); } catch (err) { console.error('[shutdown] arena:', err); }
     const httpClosed = io.close();
     console.log('[shutdown] sockets disconnected; no new connections');
     try {
