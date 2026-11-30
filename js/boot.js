@@ -96,6 +96,7 @@ Router.register('/home', lazyRoute(['world'], () => HomeView));
 Router.register('/home/edit', HomeEditView);
 Router.register('/customize', lazyRoute(['world'], () => CustomizeView));
 Router.register('/world', lazyRoute(['world'], () => WorldView));
+Router.register('/arena', lazyRoute(['world'], () => ArenaView));
 Router.register('/admin', lazyRoute(['admin'], () => AdminView));
 Router.register('/friend/:username',         FriendWatchView);
 Router.register('/friend/:username/map',     FriendMapView);

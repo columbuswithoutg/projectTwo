@@ -235,6 +235,11 @@ const Playground3D = (() => {
   let _localWalking = false;       // set each tick; read by getLocalState() for MP broadcast
   let _localBackward = false;      // walking while backpedalling — peers lean the avatar back too
   let _walkableRoads = [];         // [{ a, b, cx, cz, cosA, sinA, halfW, halfL }] for point-in-rotated-rect tests
+  // The Arena landmark next to the start island (/world only): its interior
+  // rect (the "Enter the Arena" zone) and the view's handler for entering.
+  let _arena = null;               // { x, z, hx, hz, doorX, doorZ, nx, nz }
+  let _arenaHandler = null;
+  let _arenaCandidate = false;
   let _velY = 0;                   // vertical velocity for jump physics
   // ── gap-jump / fall state ──
   let _airborne = false;           // mid-jump or falling — frees XZ movement from walkability
@@ -698,6 +703,8 @@ const Playground3D = (() => {
     _homeRoof = null;
     _homeRoofMat = null;
     _walkableRoads = [];
+    _arena = null;
+    _arenaCandidate = false;
     _remotePlayers.clear();
     _pendingRemotes.clear();
     _pendingStones = null;
@@ -2020,6 +2027,7 @@ const Playground3D = (() => {
       else if (_seatCandidate && !_falling && !_down && _player.position.y <= g0 + 0.01) _sitOn(_seatCandidate);
       else if (_useCandidate && !_down) _useProp(_useCandidate);
       else if (_gs.candidate && !_down) _sgInteract(_gs.candidate);
+      else if (_arenaCandidate && !_down) _enterArena();
     }
     const seated = !!_seat;
 
@@ -2716,6 +2724,7 @@ const Playground3D = (() => {
     // Initial node/road materialization. The state subscription handles
     // newly-unlocked nodes mid-session.
     _rebuildWorldNodes();
+    _buildArenaLandmark({ minX: groundCx - groundW / 2, maxX: groundCx + groundW / 2, minZ: groundCz - groundD / 2, maxZ: groundCz + groundD / 2 });
     if (typeof state !== 'undefined' && state.subscribe) {
       _worldStateUnsub = state.subscribe(() => _rebuildWorldNodes());
     }
@@ -3587,6 +3596,131 @@ const Playground3D = (() => {
     return mesh;
   }
 
+  // ── the Arena landmark ──
+  // A red-and-gold hall beside the start island (the same island for every
+  // player), joined to its apron by a short walkway. Walking inside shows
+  // "Enter the Arena (E)"; E (or the touch button) calls the view's handler,
+  // which opens /arena. The spot is picked from the map data: the first side
+  // of the start island (north, west, east, south) where the hall and its
+  // walkway clear every island's apron (unlocked or not), every road, and
+  // stay on the grass. Floor + walkway join the walkable area as road-style
+  // rects; the walls are ordinary collision boxes.
+  const ARENA = { W: 14, D: 12, WALK: 10, WALK_W: 4, DOOR: 4.5, H: 4.5 };
+  function _buildArenaLandmark(ground) {
+    if (_mode !== 'world' || !_scene) return;
+    const THREE = window.THREE;
+    const startId = (typeof CONFIG !== 'undefined' && CONFIG.START_NODE_ID) || 'ironman1';
+    const start = Array.isArray(projects) ? projects.find((q) => q.id === startId) : null;
+    if (!start || typeof start.gridX !== 'number') return;
+    const sx = start.gridX * WORLD.SCALE, sz = start.gridY * WORLD.SCALE;
+    const apron = (WORLD.PLATFORM_W + WORLD.APRON_MARGIN) / 2;
+    const rectsOf = (dx, dz) => {
+      const dist = apron + ARENA.WALK + ARENA.D / 2;
+      const cx = sx + dx * dist, cz = sz + dz * dist;
+      const along = dx !== 0;   // building's depth runs along x
+      const hall = { cx, cz, hx: along ? ARENA.D / 2 : ARENA.W / 2, hz: along ? ARENA.W / 2 : ARENA.D / 2 };
+      const wc = apron + ARENA.WALK / 2;
+      const walk = { cx: sx + dx * wc, cz: sz + dz * wc, hx: along ? ARENA.WALK / 2 + 0.5 : ARENA.WALK_W / 2, hz: along ? ARENA.WALK_W / 2 : ARENA.WALK / 2 + 0.5 };
+      return { hall, walk };
+    };
+    const overlaps = (r, ox, oz, oh) => Math.abs(r.cx - ox) < r.hx + oh && Math.abs(r.cz - oz) < r.hz + oh;
+    const clear = (r, margin) => {
+      if (r.cx - r.hx < ground.minX + 2 || r.cx + r.hx > ground.maxX - 2 || r.cz - r.hz < ground.minZ + 2 || r.cz + r.hz > ground.maxZ - 2) return false;
+      for (const q of projects) {
+        if (q.id === startId || typeof q.gridX !== 'number') continue;
+        if (overlaps(r, q.gridX * WORLD.SCALE, q.gridY * WORLD.SCALE, apron + margin)) return false;
+      }
+      // Roads: any corner / the centre of the rect on a road, or a road centre inside it.
+      const pts = [[r.cx, r.cz], [r.cx - r.hx, r.cz - r.hz], [r.cx + r.hx, r.cz - r.hz], [r.cx - r.hx, r.cz + r.hz], [r.cx + r.hx, r.cz + r.hz]];
+      for (const rd of _walkableRoads) {
+        if (pts.some(([x, z]) => _roadHas(rd, x, z))) return false;
+        if (Math.abs(rd.cx - r.cx) < r.hx && Math.abs(rd.cz - r.cz) < r.hz) return false;
+      }
+      return true;
+    };
+    let pick = null;
+    for (const [dx, dz] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) {
+      const c = rectsOf(dx, dz);
+      if (clear(c.hall, 2) && clear(c.walk, 0.5)) { pick = { dx, dz, ...c }; break; }
+    }
+    if (!pick) return;   // no room anywhere: no landmark (the nav link still works)
+    const { dx, dz, hall, walk } = pick;
+
+    // Walkable: the walkway and the hall floor, tagged with the start island
+    // so labels / vicinity treat them like its own road.
+    for (const r of [walk, hall]) _walkableRoads.push({ a: startId, b: startId, cx: r.cx, cz: r.cz, cosA: 1, sinA: 0, halfW: r.hx, halfL: r.hz });
+
+    const red = new THREE.MeshLambertMaterial({ color: 0x9b1c24 });
+    const gold = new THREE.MeshLambertMaterial({ color: 0xffb02e });
+    const dark = new THREE.MeshLambertMaterial({ color: 0x2a1f30 });
+    const floorMat = new THREE.MeshLambertMaterial({ color: 0x6b5340 });
+    const add = (mesh) => { mesh.userData.arenaLandmark = true; _scene.add(mesh); return mesh; };
+    const box = (w, h, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return add(m); };
+    // Walkway + floor (tops just above the grass, like the roads).
+    box(walk.hx * 2, 0.16, walk.hz * 2, walk.cx, WORLD.ROAD_RAISE, walk.cz, dark);
+    box(hall.hx * 2, 0.16, hall.hz * 2, hall.cx, WORLD.ROAD_RAISE, hall.cz, floorMat);
+    // Walls: back, two sides, and a front split round the door (facing the island).
+    const T = 0.5;
+    const nx = -dx, nz = -dz;                     // the door faces back toward the island
+    const frontX = hall.cx + nx * (dx !== 0 ? hall.hx : 0), frontZ = hall.cz + nz * (dz !== 0 ? hall.hz : 0);
+    const backX = hall.cx - nx * (dx !== 0 ? hall.hx : 0), backZ = hall.cz - nz * (dz !== 0 ? hall.hz : 0);
+    const wall = (cx, cz, sx2, sz2) => { const w = _addWallMesh(cx, cz, sx2, sz2, red, ARENA.H); w.mesh.userData.arenaLandmark = true; };
+    if (dz !== 0) {
+      // Door wall and back wall run along x.
+      const half = (hall.hx * 2 - ARENA.DOOR) / 2;
+      wall(hall.cx - (ARENA.DOOR / 2 + half / 2), frontZ, half, T);
+      wall(hall.cx + (ARENA.DOOR / 2 + half / 2), frontZ, half, T);
+      wall(hall.cx, backZ, hall.hx * 2, T);
+      wall(hall.cx - hall.hx, hall.cz, T, hall.hz * 2);
+      wall(hall.cx + hall.hx, hall.cz, T, hall.hz * 2);
+    } else {
+      const half = (hall.hz * 2 - ARENA.DOOR) / 2;
+      wall(frontX, hall.cz - (ARENA.DOOR / 2 + half / 2), T, half);
+      wall(frontX, hall.cz + (ARENA.DOOR / 2 + half / 2), T, half);
+      wall(backX, hall.cz, T, hall.hz * 2);
+      wall(hall.cx, hall.cz - hall.hz, hall.hx * 2, T);
+      wall(hall.cx, hall.cz + hall.hz, hall.hx * 2, T);
+    }
+    // Gold band, roof slab and a lintel over the door.
+    box(hall.hx * 2 + 0.6, 0.35, hall.hz * 2 + 0.6, hall.cx, ARENA.H, hall.cz, gold);
+    box(hall.hx * 2 + 0.2, 0.4, hall.hz * 2 + 0.2, hall.cx, ARENA.H + 0.37, hall.cz, dark);
+    // A glowing ring on the floor inside: the "step in here" spot.
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffb02e, transparent: true, opacity: 0.85 });
+    const ring = add(new THREE.Mesh(new THREE.RingGeometry(2.2, 2.7, 40), ringMat));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(hall.cx, 0.04, hall.cz);
+    // Big sign over the door, facing the island.
+    const sign = _makeSign('ARENA', 0xffb02e, 3.6);
+    if (sign) {
+      sign.scale.setScalar(1.7);
+      sign.position.set(frontX + nx * (T / 2 + 0.03), ARENA.H - 0.95, frontZ + nz * (T / 2 + 0.03));
+      sign.rotation.y = Math.atan2(nx, nz);
+      add(sign);
+    }
+    // Lamps either side of the door.
+    for (const side of [-1, 1]) {
+      const ox = dz !== 0 ? side * (ARENA.DOOR / 2 + 1.2) : 0;
+      const oz = dx !== 0 ? side * (ARENA.DOOR / 2 + 1.2) : 0;
+      const lamp = _makeLamp(frontX + nx * 1.2 + ox, frontZ + nz * 1.2 + oz, 0xffb02e);
+      if (lamp) add(lamp);
+    }
+    _arena = { x: hall.cx, z: hall.cz, hx: hall.hx - 0.6, hz: hall.hz - 0.6, doorX: frontX, doorZ: frontZ, nx, nz, ring };
+  }
+  // Standing inside the hall (or right at its door) offers the Arena.
+  function _scanArena() {
+    _arenaCandidate = false;
+    if (!_arena || !_player || _seat) return;
+    const x = _player.position.x, z = _player.position.z;
+    const inside = Math.abs(x - _arena.x) <= _arena.hx && Math.abs(z - _arena.z) <= _arena.hz;
+    const atDoor = Math.hypot(x - (_arena.doorX + _arena.nx * 1.2), z - (_arena.doorZ + _arena.nz * 1.2)) < 2.4;
+    _arenaCandidate = inside || atDoor;
+  }
+  function _enterArena() {
+    if (typeof _arenaHandler === 'function') _arenaHandler();
+  }
+  // The world view says what entering does (navigate to /arena, minding unsaved edits).
+  function setArenaHandler(fn) { _arenaHandler = typeof fn === 'function' ? fn : null; }
+
   // (Re)place the keeper's interior props: dispose the old ones, drop their
   // collision boxes, build the new set on the inner 10×10 grid. Solid props
   // register an AABB in _walls exactly like wall segments do.
@@ -4137,6 +4271,7 @@ const Playground3D = (() => {
     }
 
     _tickSeatPrompt();
+    _tickArenaRing(performance.now());
     _tickPropAnim(now);
 
     // Local player's own chat bubbles, over the head.
@@ -4145,8 +4280,12 @@ const Playground3D = (() => {
 
   // "Sit (E)" / "Lie down (E)" over the nearest chair / bed; hidden while
   // seated. The touch button mirrors it (setInteractLabel).
+  function _tickArenaRing(now) {
+    if (_arena && _arena.ring) _arena.ring.material.opacity = 0.55 + 0.35 * Math.abs(Math.sin(now / 600));
+  }
   function _tickSeatPrompt() {
     _scanSeats();
+    _scanArena();
     const cand = (!_seat && _seatCandidate) ? _seatCandidate : null;
     const use = (!_seat && !cand && _useCandidate) ? _useCandidate : null;
     let label = null, target = null;
@@ -4161,6 +4300,9 @@ const Playground3D = (() => {
       label = _gs.candidate.label;
       // A floor screen's prompt floats at waist height over its middle.
       target = { x: sp.x, z: sp.z, sgY: sp.floor ? 1.1 : sp.y - sp.h / 2 - 0.05, glyph: _gs.candidate.glyph };
+    } else if (!_seat && _arenaCandidate) {
+      label = 'Enter the Arena';
+      target = { x: _arena.x, z: _arena.z, sgY: 1.4, glyph: 'fist' };
     }
     if (target && _hudLayer) {
       if (!_seatPromptEl) {
@@ -6030,6 +6172,24 @@ const Playground3D = (() => {
   return {
     init, initWorld, destroy, setCharacter, defaultCharacter, createPreview,
     renderThumbnail, disposeThumbnails,
+    // The /arena page (js/arena.js) runs its own scene and reuses the avatar
+    // builder plus the same Three.js / model gates and GPU clean-up.
+    arenaKit: {
+      awaitThree: _awaitThree,
+      showThreeError: (container, error, rewait) => _showThreeError(container, error, rewait),
+      removeEngineMessage: (container) => _removeEngineMessage(container),
+      gateCharacters: _gateCharacters,
+      buildPlayer: _buildPlayer,
+      disposeActor: _disposeActor,
+      disposeRig: _disposeRig,
+      // Hand poses for box / procedural bodies (root.userData.bones).
+      walkPose: _walkPose,
+      jabPose: (bones, punchUntil, now) => _applyJabPose(bones, punchUntil, now),
+      jabMs: PUNCH.ANIM_MS,
+      dampPose: (bones, k) => _dampPose(bones, k),
+      trackRenderer: (r) => _liveRenderers.add(r),
+      releaseRenderer: (r) => _releaseSharedGpu(r),
+    },
     // World/multiplayer surface — no-ops in home mode.
     addRemotePlayer, updateRemotePlayer, removeRemotePlayer, clearRemotePlayers,
     showRemoteChat, showLocalChat, playRemoteEmote, playLocalEmote,
@@ -6059,6 +6219,8 @@ const Playground3D = (() => {
     // picks between them (js/island-games.js).
     registerScreenKind, setScreenIslands, setScreenState, setScreenChampions,
     setScreenInteract, setScreenRouter,
+    // The Arena landmark beside the start island (js/views/world.js → /arena).
+    setArenaHandler,
     // Scene Guess minigame (js/scene-guess.js) — kind 'scene'.
     setInputSuspended, setSceneScreens, setSceneScreenState, setChampions,
     setSceneInteractHandler, playConfetti, spotlight,

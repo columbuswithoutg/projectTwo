@@ -78,6 +78,7 @@
 @import "./pages/admin-scenes.css" layer(pages);
 @import "./pages/admin-quotes.css" layer(pages);
 @import "./pages/share.css" layer(pages);
+@import "./pages/arena.css" layer(pages);
 
 @import "./hud/world.css" layer(hud);
 @import "./hud/scene-guess.css" layer(hud);

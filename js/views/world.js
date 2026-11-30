@@ -198,6 +198,9 @@ const WorldView = (() => {
       if (myMount !== _mountSeq) return;   // unmounted while the picker was open
     }
     Playground3D.initWorld(_stage, character, chosenSpawnId);
+    // The Arena hall beside the start island: E / the touch button opens /arena
+    // (the router's canLeave hook still asks first about an unsaved house design).
+    if (Playground3D.setArenaHandler) Playground3D.setArenaHandler(() => Router.go('/arena'));
     _applyHouses(houseData, myMount);
 
     // Avenger NPCs — each preset model roams the apron around its debut node.
@@ -1042,6 +1045,7 @@ const WorldView = (() => {
     // Invalidate any in-flight async bring-up (character fetch / state.load)
     // so it can't init the engine against this torn-down view.
     _mountSeq++;
+    if (typeof Playground3D !== 'undefined' && Playground3D.setArenaHandler) Playground3D.setArenaHandler(null);
     if (_loadTimer) { clearTimeout(_loadTimer); _loadTimer = null; }
     // Voice must stop BEFORE multiplayer so voice:leave reaches the room
     // while the socket is still open.

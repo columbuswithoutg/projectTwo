@@ -18,7 +18,7 @@
   if (root) root.HelpLogic = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this, function () {
 
-  const GUIDE_VERSION = 2;
+  const GUIDE_VERSION = 3;
 
   // card: { id, title, img (file in /assets/help/, or null), steps[], keys?: [[key, what]], note? }
   // Labels in quotes are the exact button text, so people can match them on screen.
@@ -120,6 +120,26 @@
           'Tap the reaction count to see who reacted.',
           'Type in "Write a comment…" and tap the send arrow to comment. You can delete your own comments.',
           'On your own posts, the pencil button lets you edit the caption.'
+        ] }
+      ]
+    },
+    {
+      id: 'arena', title: 'Arena',
+      cards: [
+        { id: 'fight', title: 'Fight with superpowers', img: null, steps: [
+          'Open Arena from the menu, or walk into the Arena building in the World.',
+          'Pick your powers (12 points, up to 4 you press), then FIGHT against bots or Play online with friends.',
+          'Everyone has 100 HP per life; the last fighter with lives left wins.'
+        ], keys: [['A / D', 'Move'], ['W / Space', 'Jump (twice for a double jump)'], ['J / click', 'Punch (hold W to punch up)'], ['Hold 1–4', 'Aim a power with the mouse, let go to use it'], ['Esc', 'Menu']] },
+        { id: 'online', title: 'Play online', img: null, steps: [
+          'Tap Play online, then Host a lobby or Join one from the list.',
+          'Everyone picks powers and taps Ready; the host starts the match.',
+          'Bots can fill empty seats. If you drop out, a bot plays for you until you come back.'
+        ] },
+        { id: 'bulb', title: 'The light bulb', img: null, steps: [
+          'With Daredevil’s Radar Sense, punch the bulb above the top platform upward to turn the lights off.',
+          'In the dark you see everyone as red outlines; the others only see a few metres.',
+          'The light comes back after 10 seconds and can’t be broken again for 25 seconds.'
         ] }
       ]
     },

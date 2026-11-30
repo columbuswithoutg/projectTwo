@@ -34,6 +34,7 @@ const NavDrawer = (() => {
               <div class="nav-section">
                 <div class="nav-section-title">Navigate</div>
                 <button type="button" data-route="/world">World</button>
+                <button type="button" data-route="/arena">Arena</button>
                 <button type="button" data-route="/">Watch order</button>
                 <button type="button" data-route="/board">Board</button>
                 <button type="button" data-route="/profile">Profile</button>
@@ -45,6 +46,7 @@ const NavDrawer = (() => {
               <div class="nav-section">
                 <div class="nav-section-title">Navigate</div>
                 <button type="button" id="world-btn" data-route="/world">World</button>
+                <button type="button" id="arena-btn" data-route="/arena">Arena</button>
                 <button type="button" id="home-btn" data-route="/home">Home</button>
                 <button type="button" id="profile-btn" data-route="/profile">Profile</button>
                 <button type="button" id="characters-btn" data-route="/characters">Characters</button>

@@ -100,8 +100,10 @@ export const CHUNKS = {
     'js/playground3d.js',
     // island-game-hud: the shared island-game HUD shell (Quote Guess); island-games: the
     // arbiter that shares each island's screen + the header chip between the games
+    // arena-logic: the /arena fight rules (pure, unit-tested); arena: its 3D renderer + controls
+    'js/arena-logic.js', 'js/arena.js',
     'js/home-socket.js', 'js/scene-guess.js', 'js/island-game-hud.js', 'js/quote-guess.js', 'js/island-games.js', 'js/voice-chat.js', 'js/house-editor.js',
-    'js/views/customize.js', 'js/views/home.js', 'js/views/world.js', 'js/views/friend-home.js'
+    'js/views/customize.js', 'js/views/home.js', 'js/views/world.js', 'js/views/friend-home.js', 'js/views/arena.js'
   ],
   admin: [
     // admin-users-logic: the Users table's sort rules (also required by routes/admin.js)
@@ -127,7 +129,7 @@ export const EXPECT_GLOBALS = {
          'ShareProgress', 'SharedView', 'SharedOrderView', 'HelpCentre'],
   world: ['Playground', 'Playground3D', 'Multiplayer', 'VoiceManager', 'PG3DProps', 'HouseEditor', 'SceneGuess',
           'IslandGameHud', 'QuoteGuess', 'IslandGames',
-          'HomeView', 'CustomizeView', 'WorldView', 'FriendHomeView'],
+          'HomeView', 'CustomizeView', 'WorldView', 'FriendHomeView', 'ArenaGame', 'ArenaView'],
   admin: ['AdminView']
 };
 // Globals attached as properties (`root.PG3DPhysics = api` in the UMD-style
@@ -136,7 +138,7 @@ export const EXPECT_ATTACHED = {
   core: ['MessagingLogic', 'HumanoidPrefetch', 'SceneGuessLogic', 'QuoteGuessLogic', 'PanZoomLogic', 'UxLogic', 'ShareLogic', 'HelpLogic'],
   admin: ['ProjectLogic', 'AdminUsersLogic'],
   world: ['PG3DPhysics', 'WorldNetLogic', 'PG3DInputLogic', 'WorldNpcLogic', 'WorldChatLogic', 'WorldHouseLogic', 'PG3DHouse', 'PG3DHumanoidLogic', 'PG3DHumanoid', 'PG3DGearLogic',
-          'PG3DAvatar', 'PG3DGear', 'PG3DInput', 'PG3DOcclusion', 'PGOrientation', 'PG3DScene', 'PG3DQuote']
+          'PG3DAvatar', 'PG3DGear', 'PG3DInput', 'PG3DOcclusion', 'PGOrientation', 'PG3DScene', 'PG3DQuote', 'ArenaLogic']
 };
 // Must stay `var` (window properties): js/boot.js does window[key] = items.
 export const VAR_GLOBALS = ['projects', 'characters', 'LOCATIONS'];

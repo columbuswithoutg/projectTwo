@@ -82,7 +82,11 @@ test('_releaseSharedGpu: waits for the last live renderer, then disposes every s
   assert.equal(release(thumbs), true);
   assert.deepEqual(calls, ['poster:a', 'poster:b', 'lamp', 'avatar', 'props', 'scene', 'quote', 'house']);
   // Every renderer registers when made and releases before it is disposed.
-  assert.equal((ENGINE.match(/_liveRenderers\.add\(/g) || []).length, 3, 'engine, preview and thumbnail renderers register');
+  assert.equal((ENGINE.match(/_liveRenderers\.add\(/g) || []).length, 4, 'engine, preview, thumbnail and /arena (arenaKit.trackRenderer) renderers register');
+  // The /arena renderer (js/arena.js) registers through the kit and releases before disposing too.
+  const ARENA = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'arena.js'), 'utf8');
+  assert.match(ARENA, /kit\.trackRenderer\(renderer\);/);
+  assert.match(ARENA, /kit\.releaseRenderer\(renderer\);\n\s*try \{ renderer\.dispose\(\); \}/);
   assert.match(ENGINE, /_releaseSharedGpu\(_renderer\);[^\n]*\n\s*try \{ _renderer\.dispose\(\); \}/);
   assert.match(ENGINE, /_releaseSharedGpu\(renderer\);\n\s*try \{ renderer\.dispose\(\); \}/);
   assert.match(ENGINE, /_releaseSharedGpu\(_thumbR\);\n\s*try \{ _thumbR\.dispose\(\); \}/);

@@ -1,0 +1,32 @@
+# Arena power pictures
+
+One picture per power for /arena's "Build your kit" tiles and cards
+(`<power id>.jpg`, 640×480 JPEG). Each is a still from the film / episode named,
+from the Marvel Cinematic Universe Wiki on Fandom (sourced 2026-11-30; checked by
+an independent reviewer). To change one, replace the file (same name) and bump
+`CONFIG.ASSET_VERSION` in js/config.js.
+
+| id | Wiki file | From |
+|---|---|---|
+| dd_radar | World_on_Fire.PNG | Daredevil 1.05 "World on Fire" (his radar view) |
+| spidey_web | Spider-Man_(Shoots_Web).png | Spider-Man: Homecoming |
+| thor_mjolnir | Thor_Mjollnir.jpg | The Avengers |
+| cm_beam | Captain_Marvel_fighting_Kree_ships.jpg | Captain Marvel |
+| wanda_hex | Scarlet_Witch_Endgame_battle_5.png | Avengers: Endgame |
+| hulk_rage | TIH-Hulk_roar.jpg | The Incredible Hulk |
+| ironman_suit | IronMan-ShieldBlast-TA.jpg | The Avengers |
+| strange_portals | Doctor_Strange_Inter-Dimensional_Portal.png | Doctor Strange in the Multiverse of Madness |
+| panther_dash | Black_Panther_(Busan).png | Black Panther |
+| loki_decoys | Loki-illusions.jpg | Thor |
+| cap_shield | CapShieldBlock.png | Captain America: The First Avenger |
+| wolvie_heal | Wolverine_Claws_Out.jpg | Deadpool & Wolverine |
+| hawkeye_arrow | Hawkeye_(Twin_Arrows).png | Hawkeye (Disney+) |
+| torch_flame | Human_Torch_confronts_Silver_Surfer.jpg | The Fantastic Four: First Steps |
+| sue_invis | Invisible Woman Shielding.jpg | The Fantastic Four: First Steps |
+| reed_stretch | The_Fantastic_Four_First_Steps_Trailer_(89).png | The Fantastic Four: First Steps |
+| vision_phase | Vision Fires a Mind Stone Beam at Falcon.jpg | Captain America: Civil War |
+| widow_bite | CrossbonesElectrocutedByBlackWidow.jpg | Captain America: Civil War |
+| widow_grapple | Yelena_rappelling.png | Hawkeye 1.06 "So This Is Christmas?" |
+| starlord_boots | Guardians_of_the_Galaxy_Vol._2_75.jpg | Guardians of the Galaxy Vol. 2 |
+| antman_size | Giant-Man Airplane.png | Captain America: Civil War |
+| falcon_wings | FalconFlying-AirportBattle.jpg | Captain America: Civil War |
